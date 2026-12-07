@@ -1,0 +1,82 @@
+# cf-blog — Cloudflare Workers 部署配置
+# main/compatibility_date 与 package.json 中的 wrangler 脚本配套使用。
+
+name = "cf-blog"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# ---------------------------------------------------------------------------
+# 管理端静态资源：admin/ 由 Vite 构建到 dist/admin。
+# run_worker_first 保证 /api/* 先经 Worker（鉴权在 Worker 内完成），
+# 其余 /admin 请求由 assets 直接返回，未命中的子路径回退到 index.html。
+# dist/ 不入版本库：部署前必须执行 npm run build:admin（npm run deploy 已串联）。
+# ---------------------------------------------------------------------------
+[assets]
+directory = "./dist/admin"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# ---------------------------------------------------------------------------
+# 非敏感变量：wrangler 在运行时把所有 vars 暴露为字符串。
+# ---------------------------------------------------------------------------
+# 说明：site.* / modules.* / media.default_provider 以 D1 settings 为唯一真源，
+# 这里只保留首次部署的种子值与无对应 settings 键的运行参数。
+[vars]
+SITE_NAME = "CF Blog"
+SITE_DESCRIPTION = "A blog powered by Cloudflare Workers and D1."
+SITE_ORIGIN = "https://example.com"
+# 运行环境：production 下缺少 SESSION_SECRET 会拒绝管理端访问；仅 development 允许绕过。
+ENVIRONMENT = "production"
+DEFAULT_PROVIDER = "github"
+POSTS_PER_PAGE = "10"
+COMMENTS_ENABLED = "true"
+ANALYTICS_ENABLED = "true"
+
+# ---------------------------------------------------------------------------
+# 敏感项：不要写入本文件，也不要写入版本库。部署前用 wrangler secret put：
+#   wrangler secret put GITHUB_TOKEN
+#   wrangler secret put R2_PUBLIC_URL
+#   wrangler secret put S3_ENDPOINT
+#   wrangler secret put S3_ACCESS_KEY_ID
+#   wrangler secret put S3_SECRET_ACCESS_KEY
+#   wrangler secret put PREVIEW_SIGNING_SECRET
+#   wrangler secret put SESSION_SECRET
+#   wrangler secret put ADMIN_PASSWORD_HASH   # openssl rand -hex 16 作为盐后：sha256(salt+password)
+#   wrangler secret put ADMIN_PASSWORD_SALT
+# 媒体 fallback 顺序只由 D1 settings 的 media.fallback_providers 决定，不在此重复声明。
+# 本地开发把同名项写入 .dev.vars（参考 .dev.vars.example）。
+# ---------------------------------------------------------------------------
+
+# 生成真实 ID 后替换下面的占位值：
+#   wrangler d1 create cf-blog
+[[d1_databases]]
+binding = "DB"
+database_name = "cf-blog"
+database_id = "REPLACE_WITH_D1_ID"
+
+#   wrangler kv namespace create "cf-blog-kv"
+[[kv_namespaces]]
+binding = "KV"
+id = "REPLACE_WITH_KV_ID"
+
+#   wrangler r2 bucket create cf-blog
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "cf-blog"
+
+#   wrangler queues create cf-blog-publish
+[[queues.producers]]
+binding = "PUBLISH_QUEUE"
+queue = "cf-blog-publish"
+
+# 消费者指向当前 Worker；后续阶段在此接入 queue handler。
+[[queues.consumers]]
+queue = "cf-blog-publish"
+max_batch_size = 10
+
+[observability]
+enabled = true
+
+[triggers]
+crons = ["0 3 * * *"]

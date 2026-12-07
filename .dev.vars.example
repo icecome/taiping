@@ -1,0 +1,22 @@
+# 复制为 .dev.vars 后填写本地开发值；.dev.vars 已被 .gitignore 忽略。
+# 生产环境请使用 wrangler secret put <NAME>，不要提交真实值。
+
+GITHUB_TOKEN=
+GITHUB_REPO=__CHANGE_ME__/owner/repo
+GITHUB_BRANCH=main
+GITHUB_PATH_PREFIX=media
+GITHUB_PUBLIC_BASE_URL=https://example.invalid/media
+# R2 公开前缀：R2_PUBLIC_URL 与 R2_PUBLIC_BASE_URL 二选一，同时填写时前者优先
+R2_PUBLIC_URL=https://example.invalid/media
+S3_ENDPOINT=https://__CHANGE_ME__.r2.cloudflarestorage.com
+S3_BUCKET=__CHANGE_ME__
+S3_REGION=auto
+S3_ACCESS_KEY_ID=__CHANGE_ME__
+S3_SECRET_ACCESS_KEY=__CHANGE_ME__
+PREVIEW_SIGNING_SECRET=
+SESSION_SECRET=
+# 管理员登录口令：ADMIN_PASSWORD_HASH = sha256(ADMIN_PASSWORD_SALT + 口令) 的十六进制
+ADMIN_PASSWORD_HASH=
+ADMIN_PASSWORD_SALT=
+# 运行环境：production 下缺 SESSION_SECRET 会拒绝管理端访问；本地调试可设为 development
+ENVIRONMENT=development
