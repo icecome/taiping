@@ -1,0 +1,433 @@
+/**
+ * 管理端设计令牌（唯一取值来源）· v2.1
+ *
+ * 取值依据 ngx-admin / Nebular + Eva Design System 默认 Light / Dark 主题，
+ * 逐项对照 @nebular/theme v17 发布产物核实，详见 docs/design/v2-visual-direction.md 附录 A。
+ *
+ * 四项与 Eva 原值的有意偏离（全部为了 WCAG AA，理由见视觉方向 §3.2）：
+ *   1. text-hint 用 #5f6b85（Eva 的 #8f9bb3 白底仅 2.80:1）；
+ *   2. success/warning/danger/info 的「文字」刻度改用更深值；
+ *   3. 控件边框用 #7b8794（Eva 的 basic-500 #c5cee0 仅 1.58:1）；
+ *   4. 普通按钮 4px 方角，只有主 CTA / 徽标 / 分段控件用 pill。
+ *
+ * 深浅色以 [data-theme] 显式属性为主，prefers-color-scheme 只作兜底：
+ * 属性优先级更高，便于运行时手动切换与截图验证。
+ *
+ * 纯 CSS，无运行时开销，不引入任何依赖。
+ */
+
+/* ==========================================================================
+   1. 浅色主题（默认）
+   ========================================================================== */
+:root,
+:root[data-theme="light"] {
+  /* --- 基础灰阶（两套主题共用，唯一真源） --- */
+  --cf-basic-100: #ffffff;
+  --cf-basic-200: #f7f9fc;
+  --cf-basic-300: #edf1f7;
+  --cf-basic-400: #e4e9f2;
+  --cf-basic-500: #c5cee0;
+  --cf-basic-600: #8f9bb3;
+  --cf-basic-700: #2e3a59;
+  --cf-basic-800: #222b45;
+  --cf-basic-900: #192038;
+  --cf-basic-1000: #151a30;
+  --cf-basic-1100: #101426;
+
+  /* --- 语义色实底刻度（两套主题共用色相） --- */
+  --cf-primary-400: #598bff;
+  --cf-primary-500: #3366ff;
+  --cf-primary-600: #274bdb;
+  --cf-success-500: #00d68f;
+  --cf-success-600: #00b887;
+  --cf-info-500: #0095ff;
+  --cf-info-600: #006fd6;
+  --cf-warning-500: #ffaa00;
+  --cf-warning-600: #db8b00;
+  --cf-danger-500: #ff3d71;
+  --cf-danger-600: #db2c66;
+
+  /* ⚠️ 三个「看起来能用其实不能用」的值，勿优化：
+     卡片边框 #e4e9f2 仅 1.22:1，**只可作装饰性分隔，不可用于输入框/按钮边框**；
+     控件边框必须 #7b8794（3.66:1，满足 WCAG 1.4.11 非文字 3:1）；
+     text-hint 是修正值 #5f6b85（Eva 原 #8f9bb3 白底仅 2.80:1，不可回退）。 */
+
+  /* --- primary --- */
+  --cf-color-primary: #3366ff;
+  --cf-color-primary-hover: #274bdb;
+  --cf-color-primary-active: #274bdb;
+  --cf-color-primary-text: #274bdb;
+  --cf-color-primary-tint: rgba(51, 102, 255, 0.08);
+  /* ⚠️ 仅作焦点「强调层」：rgba(51,102,255,.32) 叠白底合成 #beceff 只有 1.56:1、
+     叠页面底 #edf1f7 只有 1.51:1，**远低于 WCAG 1.4.11 要求的 3:1，不可单独承担焦点可见性**。
+     焦点必须配合实色：有边框控件 → border-color 转 --cf-color-primary；
+     无边框元素 → 再加 box-shadow: inset 0 0 0 2px var(--cf-color-primary)。 */
+  --cf-color-primary-outline: rgba(51, 102, 255, 0.32);
+
+  /* --- success（文字用修正值 #00875a，Eva 的 #00d68f 白底仅 1.91:1） --- */
+  --cf-color-success: #00d68f;
+  --cf-color-success-strong: #00b887;
+  --cf-color-success-text: #00875a;
+  --cf-color-success-tint: rgba(0, 214, 143, 0.08);
+  --cf-color-success-tint-strong: #e6f3ee;
+
+  /* --- info（Eva 的 info-600 #006fd6 白底 4.95:1，可直接作文字） --- */
+  --cf-color-info: #0095ff;
+  --cf-color-info-strong: #006fd6;
+  --cf-color-info-text: #006fd6;
+  --cf-color-info-tint: rgba(0, 149, 255, 0.08);
+  --cf-color-info-tint-strong: #e5f4ff;
+
+  /* --- warning（文字用修正值 #a35f00，Eva 的 #ffaa00 白底仅 1.91:1） --- */
+  --cf-color-warning: #ffaa00;
+  --cf-color-warning-strong: #db8b00;
+  --cf-color-warning-text: #a35f00;
+  --cf-color-warning-tint: rgba(255, 170, 0, 0.12);
+  --cf-color-warning-tint-strong: #fff3d6;
+
+  /* --- danger（文字用修正值 #d6294f，Eva 的 #ff3d71 白底仅 3.41:1） --- */
+  --cf-color-danger: #ff3d71;
+  --cf-color-danger-hover: #db2c66;
+  --cf-color-danger-text: #d6294f;
+  --cf-color-danger-tint: rgba(255, 61, 113, 0.1);
+  --cf-color-danger-tint-strong: #fbeaed;
+  --cf-color-danger-outline: rgba(214, 41, 79, 0.24);
+
+  /* --- text --- */
+  --cf-text-basic: #222b45;
+  --cf-text-hint: #5f6b85;
+  --cf-text-subtle: #7b8794;
+  --cf-text-disabled: rgba(143, 155, 179, 0.48);
+  --cf-text-control: #ffffff;
+
+  /* --- background --- */
+  --cf-bg-basic-1: #ffffff;
+  --cf-bg-basic-2: #f7f9fc;
+  --cf-bg-basic-3: #edf1f7;
+  --cf-bg-basic-4: #e4e9f2;
+  --cf-bg-hover: rgba(51, 102, 255, 0.08);
+  --cf-bg-backdrop: rgba(0, 0, 0, 0.32);
+
+  /* --- border（卡片边框与控件边框是两个变量，不可混用） --- */
+  --cf-border-basic-1: #ffffff;
+  --cf-border-basic-2: #f7f9fc;
+  --cf-border-basic-3: #edf1f7;
+  --cf-border-basic-4: #e4e9f2; /* 仅装饰：1.22:1，不可用于输入框/按钮边框 */
+  --cf-border-basic-5: #c5cee0; /* 仅装饰：1.58:1，同上不可用于控件 */
+  --cf-border-control: #7b8794; /* 控件边框：3.66:1，满足 WCAG 1.4.11 */
+  --cf-border-control-hover: #6b7794;
+  --cf-border-primary: #3366ff;
+
+  /* --- card 表面 --- */
+  --cf-card-bg: #ffffff;
+  --cf-card-border: #e4e9f2;
+  --cf-card-radius: 4px;
+  --cf-card-shadow: none;
+  --cf-card-divider: #edf1f7;
+  --cf-card-padding: 16px 24px;
+
+  /* --- 浮层 --- */
+  --cf-popover-bg: #ffffff;
+  --cf-shadow: 0 8px 16px 0 rgba(44, 51, 73, 0.1);
+  --cf-shadow-modal: 0 12px 32px 0 rgba(44, 51, 73, 0.18);
+
+  /* --- chart --- */
+  --cf-chart-1: #3366ff;
+  --cf-chart-2: #00d68f;
+  --cf-chart-3: #ffaa00;
+  --cf-chart-4: #7b8794;
+  --cf-chart-grid: #edf1f7;
+  --cf-chart-axis: #7b8794;
+  --cf-chart-gradient-from: 0.28;
+  --cf-chart-gradient-to: 0.02;
+}
+
+/* ==========================================================================
+   2. 深色主题
+   ========================================================================== */
+:root[data-theme="dark"] {
+  /* primary 保持 primary-500：Eva dark 亦如此，白字 4.68:1；
+     hover 用 600 而非 400（#598bff 对白字仅 3.20:1）。 */
+  --cf-color-primary: #3366ff;
+  --cf-color-primary-hover: #274bdb;
+  --cf-color-primary-active: #274bdb;
+  --cf-color-primary-text: #598bff;
+  --cf-color-primary-tint: rgba(51, 102, 255, 0.16);
+  --cf-color-primary-outline: rgba(89, 139, 255, 0.45);
+
+  /* 深底上 #00d68f 本身 8.02:1，无需改深 */
+  --cf-color-success: #00d68f;
+  --cf-color-success-strong: #00b887;
+  --cf-color-success-text: #00d68f;
+  --cf-color-success-tint: rgba(0, 214, 143, 0.16);
+  --cf-color-success-tint-strong: rgba(0, 214, 143, 0.16);
+
+  --cf-color-info: #0095ff;
+  --cf-color-info-strong: #0095ff;
+  --cf-color-info-text: #0095ff;
+  --cf-color-info-tint: rgba(0, 149, 255, 0.16);
+  --cf-color-info-tint-strong: rgba(0, 149, 255, 0.16);
+
+  --cf-color-warning: #ffaa00;
+  --cf-color-warning-strong: #ffaa00;
+  --cf-color-warning-text: #ffaa00;
+  --cf-color-warning-tint: rgba(255, 170, 0, 0.16);
+  --cf-color-warning-tint-strong: rgba(255, 170, 0, 0.16);
+
+  --cf-color-danger: #ff3d71;
+  --cf-color-danger-hover: #db2c66;
+  --cf-color-danger-text: #ff3d71;
+  --cf-color-danger-tint: rgba(255, 61, 113, 0.16);
+  --cf-color-danger-tint-strong: rgba(255, 61, 113, 0.16);
+  --cf-color-danger-outline: rgba(255, 61, 113, 0.32);
+
+  --cf-text-basic: #ffffff;
+  --cf-text-hint: #8f9bb3;
+  --cf-text-subtle: #8f9bb3;
+  --cf-text-disabled: rgba(143, 155, 179, 0.48);
+  --cf-text-control: #ffffff;
+
+  --cf-bg-basic-1: #222b45;
+  --cf-bg-basic-2: #192038;
+  --cf-bg-basic-3: #151a30;
+  --cf-bg-basic-4: #101426;
+  --cf-bg-hover: rgba(51, 102, 255, 0.16);
+  --cf-bg-backdrop: rgba(0, 0, 0, 0.48);
+
+  --cf-border-basic-1: #222b45;
+  --cf-border-basic-2: #192038;
+  --cf-border-basic-3: #2e3a59;
+  --cf-border-basic-4: #101426;
+  --cf-border-basic-5: #2e3a59;
+  --cf-border-control: #8f9bb3;
+  --cf-border-control-hover: #a8b2c9;
+  --cf-border-primary: #598bff;
+
+  --cf-card-bg: #222b45;
+  --cf-card-border: #101426;
+  --cf-card-divider: #2e3a59;
+
+  --cf-popover-bg: #192038;
+  --cf-shadow: 0 8px 16px 0 rgba(0, 0, 0, 0.45);
+  --cf-shadow-modal: 0 16px 40px 0 rgba(0, 0, 0, 0.6);
+
+  --cf-chart-1: #598bff;
+  --cf-chart-2: #00d68f;
+  --cf-chart-3: #ffaa00;
+  --cf-chart-4: #8f9bb3;
+  --cf-chart-grid: #2e3a59;
+  --cf-chart-axis: #8f9bb3;
+  --cf-chart-gradient-from: 0.36;
+  --cf-chart-gradient-to: 0.02;
+}
+
+/* 无显式主题时跟随系统（只在未设置 data-theme="light" 时生效） */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --cf-color-primary: #3366ff;
+    --cf-color-primary-hover: #274bdb;
+    --cf-color-primary-active: #274bdb;
+    --cf-color-primary-text: #598bff;
+    --cf-color-primary-tint: rgba(51, 102, 255, 0.16);
+    --cf-color-primary-outline: rgba(89, 139, 255, 0.45);
+
+    --cf-color-success-text: #00d68f;
+    --cf-color-success-tint: rgba(0, 214, 143, 0.16);
+    --cf-color-success-tint-strong: rgba(0, 214, 143, 0.16);
+
+    --cf-color-info-strong: #0095ff;
+    --cf-color-info-text: #0095ff;
+    --cf-color-info-tint: rgba(0, 149, 255, 0.16);
+    --cf-color-info-tint-strong: rgba(0, 149, 255, 0.16);
+
+    --cf-color-warning-strong: #ffaa00;
+    --cf-color-warning-text: #ffaa00;
+    --cf-color-warning-tint: rgba(255, 170, 0, 0.16);
+    --cf-color-warning-tint-strong: rgba(255, 170, 0, 0.16);
+
+    --cf-color-danger-text: #ff3d71;
+    --cf-color-danger-tint: rgba(255, 61, 113, 0.16);
+    --cf-color-danger-tint-strong: rgba(255, 61, 113, 0.16);
+    --cf-color-danger-outline: rgba(255, 61, 113, 0.32);
+
+    --cf-text-basic: #ffffff;
+    --cf-text-hint: #8f9bb3;
+    --cf-text-subtle: #8f9bb3;
+
+    --cf-bg-basic-1: #222b45;
+    --cf-bg-basic-2: #192038;
+    --cf-bg-basic-3: #151a30;
+    --cf-bg-basic-4: #101426;
+    --cf-bg-hover: rgba(51, 102, 255, 0.16);
+    --cf-bg-backdrop: rgba(0, 0, 0, 0.48);
+
+    --cf-border-basic-1: #222b45;
+    --cf-border-basic-2: #192038;
+    --cf-border-basic-3: #2e3a59;
+    --cf-border-basic-4: #101426;
+    --cf-border-basic-5: #2e3a59;
+    --cf-border-control: #8f9bb3;
+    --cf-border-control-hover: #a8b2c9;
+    --cf-border-primary: #598bff;
+
+    --cf-card-bg: #222b45;
+    --cf-card-border: #101426;
+    --cf-card-divider: #2e3a59;
+
+    --cf-popover-bg: #192038;
+    --cf-shadow: 0 8px 16px 0 rgba(0, 0, 0, 0.45);
+    --cf-shadow-modal: 0 16px 40px 0 rgba(0, 0, 0, 0.6);
+
+    --cf-chart-1: #598bff;
+    --cf-chart-2: #00d68f;
+    --cf-chart-3: #ffaa00;
+    --cf-chart-4: #8f9bb3;
+    --cf-chart-grid: #2e3a59;
+    --cf-chart-axis: #8f9bb3;
+    --cf-chart-gradient-from: 0.36;
+    --cf-chart-gradient-to: 0.02;
+  }
+}
+
+/* ==========================================================================
+   3. 字体、字号、间距、圆角、动效、布局（与主题无关）
+   ========================================================================== */
+:root {
+  --cf-font-primary: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC",
+    "Source Han Sans SC", Arial, sans-serif;
+  --cf-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Cascadia Mono", "Liberation Mono", monospace;
+
+  /* 字号阶梯（Nebular text-* 核实；1rem = 16px，不锁定 html font-size） */
+  --cf-text-caption: 12px;
+  --cf-text-paragraph-2: 13px; /* 表格单元格、列表项——最常用 */
+  --cf-text-paragraph: 15px; /* 正文段落、卡片说明 */
+  --cf-text-label: 12px;
+  --cf-text-button-sm: 12px;
+  --cf-text-button: 14px; /* 字重 700，danger 实心按钮的对比度达标依据 */
+  --cf-text-heading-6: 18px;
+  --cf-text-heading-5: 22px; /* 页面 H1 */
+  --cf-text-heading-4: 26px;
+  --cf-text-metric: 24px;
+  --cf-text-metric-sm: 20px;
+
+  --cf-leading-caption: 16px;
+  --cf-leading-paragraph-2: 18px; /* 13px 中文正文最小行高，不允许 16px */
+  --cf-leading-paragraph: 20px;
+  --cf-leading-subtitle: 24px;
+  --cf-leading-heading: 32px;
+  /* heading-5（页面 H1）与 heading-6（分区标题）的配套行高：
+     原设计只给了字号没给行高，业务页靠浏览器默认值，会随字号变化抖动。 */
+  --cf-leading-heading-5: 30px;
+  --cf-leading-heading-6: 26px;
+
+  --cf-weight-regular: 400;
+  --cf-weight-semibold: 600; /* 中文标题上限，不用 700 */
+  --cf-weight-bold: 700; /* 仅按钮文字 */
+
+  /* 间距（4px 基准） */
+  --cf-space-1: 4px;
+  --cf-space-2: 8px;
+  --cf-space-3: 12px;
+  --cf-space-4: 16px;
+  --cf-space-5: 20px;
+  --cf-space-6: 24px;
+  --cf-space-8: 32px;
+  --cf-space-9: 36px;
+  --cf-space-12: 48px;
+
+  /* 圆角：Eva 全系统只有 0.25rem 一个基值，pill 仅给操作类元素 */
+  --cf-radius: 4px;
+  --cf-radius-sm: 3px; /* 复选框/单选 */
+  --cf-radius-pill: 24px; /* shape-round = 1.5rem */
+  --cf-radius-full: 9999px;
+
+  /* 控件尺寸 */
+  --cf-control-sm: 28px;
+  --cf-control-md: 36px;
+  --cf-control-lg: 44px;
+  --cf-btn-padding: 11px 18px; /* 保留旧名（兼容 admin.css 遗留引用） */
+  --cf-btn-padding-sm: 7px 14px;
+  /* 新：按钮只描述水平内边距，垂直内边距由对称 space 令牌承担，
+     这样中文基线在 spec 里唯一确定，不会出现「上下间距不一样」。 */
+  --cf-btn-padding-x: 18px;
+  --cf-btn-padding-x-sm: 14px;
+
+  /* 动效：150ms ease-out，去掉 spring */
+  --cf-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --cf-ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --cf-duration-fast: 150ms;
+  --cf-duration-base: 200ms;
+
+  /* 布局（Nebular 核实值） */
+  --cf-sidebar-width: 56px; /* 折叠态：sidebar-width-compact: 3.5rem */
+  --cf-sidebar-expanded: 240px; /* 展开态：16rem */
+  /* 侧栏当前宽度（单一真源）：由 .ui-shell[data-sidebar] 覆写，grid 首列消费它。
+     默认展开——v2.15 起侧栏默认展示图标 + 文字，不再默认只显示图标。 */
+  --cf-sidebar-current: var(--cf-sidebar-expanded);
+  --cf-topbar-height: 64px;
+  --cf-content-padding: 24px 24px 32px;
+  --cf-gutter: 24px;
+  --cf-z-sidebar: 90;
+  --cf-z-topbar: 100;
+  --cf-z-overlay: 200;
+  --cf-z-modal: 300;
+  --cf-z-toast: 400;
+
+  /* ---- 滚动条：全局自绘，屏蔽原生 ---- */
+  --cf-scrollbar-size: 8px;                    /* 轨道宽/高 */
+  --cf-scrollbar-thumb: rgba(46, 58, 89, 0.28);
+  --cf-scrollbar-thumb-hover: rgba(46, 58, 89, 0.48);
+  --cf-scrollbar-track: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --cf-duration-fast: 1ms;
+    --cf-duration-base: 1ms;
+  }
+}
+
+/* ==========================================================================
+   4. 旧变量别名（admin.css 与既有页面消费这些名字，指向新值避免白屏）
+   ========================================================================== */
+:root {
+  --fg: var(--cf-text-basic);
+  --bg: var(--cf-bg-basic-1);
+  --muted: var(--cf-text-hint);
+  --line: var(--cf-border-basic-4);
+  --surface: var(--cf-bg-basic-3);
+  --accent: var(--cf-color-primary);
+  --danger: var(--cf-color-danger-text);
+  --ok: var(--cf-color-success-text);
+  --warn: var(--cf-color-warning-text);
+  --info: var(--cf-color-info-text);
+
+  --font-system: var(--cf-font-primary);
+  --font-mono: var(--cf-font-mono);
+
+  --space-1: var(--cf-space-1);
+  --space-2: var(--cf-space-2);
+  --space-3: var(--cf-space-3);
+  --space-4: var(--cf-space-4);
+  --space-5: var(--cf-space-5);
+  --space-6: var(--cf-space-6);
+  --space-8: var(--cf-space-8);
+
+  --radius-xs: var(--cf-radius);
+  --radius-sm: var(--cf-radius);
+  --radius-md: var(--cf-radius);
+  --radius-lg: var(--cf-radius);
+  --radius-full: var(--cf-radius-full);
+
+  --control-sm: var(--cf-control-sm);
+  --control-md: var(--cf-control-md);
+  --control-lg: var(--cf-control-lg);
+
+  --shadow-popover: var(--cf-shadow);
+  --shadow-modal: var(--cf-shadow-modal);
+
+  --content-max: none;
+  --sidebar-width: var(--cf-sidebar-width);
+}

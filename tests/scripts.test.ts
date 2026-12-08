@@ -34,8 +34,10 @@ afterEach(() => {
 /** 运行导入脚本并解析 stdout JSON。 */
 function runScript(script: string, dir: string): ImportPayload {
   // Node 原生 strip-types 不解析无扩展名的相对导入，先用 esbuild 打成单文件 ESM。
+  // 直接调用本地 esbuild 二进制，不依赖 npx（Windows 下 npx 为 .cmd，execFileSync 无法解析）。
   const bundled = join(tempDir, `${script}.mjs`);
-  execFileSync("npx", ["esbuild", join(process.cwd(), "scripts", script), "--bundle", "--platform=node", "--format=esm", `--outfile=${bundled}`], {
+  const esbuildBin = join(process.cwd(), "node_modules", "@esbuild", `${process.platform}-${process.arch}`, process.platform === "win32" ? "esbuild.exe" : "bin/esbuild");
+  execFileSync(esbuildBin, [join(process.cwd(), "scripts", script), "--bundle", "--platform=node", "--format=esm", `--outfile=${bundled}`], {
     cwd: process.cwd(),
     encoding: "utf8",
     timeout: 30_000,

@@ -66,6 +66,14 @@ export interface AnalyticsSummary {
   referers: Array<{ referer: string; count: number }>;
   /** 设备分布。 */
   devices: Array<{ device: string; count: number }>;
+  /** 地域分布。 */
+  countries: Array<{ country: string; count: number }>;
+  /** 按天 UV 趋势。 */
+  uv: DailyCount[];
+  /** 统计窗口天数。 */
+  rangeDays: number;
+  /** 汇总指标。 */
+  totals: { pv: number; uv: number; days: number };
 }
 
 /** visit_daily 聚合行结构。 */
@@ -79,8 +87,8 @@ interface DailyRow {
 
 /** 计数行结构。 */
 interface CountRow {
-  key: string;
-  count: number;
+  referer: string;
+  total: number;
 }
 
 /**
@@ -186,9 +194,9 @@ export class AnalyticsService {
     }
 
     await env.DB.prepare(
-      "INSERT INTO visits (path, country, referer, device, visited_at) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO visits (path, country, referer, device, visited_at, visitor_hash) VALUES (?, ?, ?, ?, ?, ?)",
     )
-      .bind(path, country, referer, device, now)
+      .bind(path, country, referer, device, now, visitorId.length > 0 ? visitorId : null)
       .run();
 
     await env.DB.prepare(
@@ -201,13 +209,15 @@ export class AnalyticsService {
   }
 
   /**
-   * 从 visit_daily 聚合最近 30 天的访问概览。
+   * 从 visit_daily 聚合指定天数窗口内的访问概览。
    *
    * @param env Worker 环境绑定。
-   * @returns 按天趋势、热门页面、来源与设备分布。
+   * @param rangeDays 统计窗口天数，默认 30；调用方负责限制上限。
+   * @returns 按天趋势、热门页面、来源、设备、地域、UV 与汇总指标。
    */
-  static async aggregate(env: Env): Promise<AnalyticsSummary> {
-    const cutoff: string = new Date(Date.now() - AGGREGATE_DAYS * 24 * 60 * 60 * 1000)
+  static async aggregate(env: Env, rangeDays: number = AGGREGATE_DAYS): Promise<AnalyticsSummary> {
+    const window: number = Math.max(1, Math.min(365, Math.floor(rangeDays)));
+    const cutoff: string = new Date(Date.now() - window * 24 * 60 * 60 * 1000)
       .toISOString()
       .slice(0, 10);
     const rows = await env.DB.prepare(
@@ -221,21 +231,37 @@ export class AnalyticsService {
     const pathBuckets: Map<string, number> = new Map();
     const refererBuckets: Map<string, number> = new Map();
     const deviceBuckets: Map<string, number> = new Map();
+    const countryBuckets: Map<string, number> = new Map();
     for (const row of records) {
       dayBuckets.set(row.day, (dayBuckets.get(row.day) ?? 0) + row.count);
       pathBuckets.set(row.path, (pathBuckets.get(row.path) ?? 0) + row.count);
       deviceBuckets.set(row.device, (deviceBuckets.get(row.device) ?? 0) + row.count);
+      const country: string = (row.country ?? "").trim();
+      countryBuckets.set(country, (countryBuckets.get(country) ?? 0) + row.count);
     }
 
     const refererRows = await env.DB.prepare(
-      "SELECT referer AS key, SUM(count) AS count FROM visits WHERE visited_at >= ? " +
-        "GROUP BY referer ORDER BY count DESC LIMIT ?",
+      // visits 无 count 列，聚合计数的别名不能与列名同名，否则 ORDER BY 解析到不存在的列。
+      "SELECT referer, COUNT(*) AS total FROM visits WHERE visited_at >= ? " +
+        "GROUP BY referer ORDER BY total DESC LIMIT ?",
     )
       .bind(`${cutoff}T00:00:00.000Z`, TOP_LIMIT)
       .all<CountRow>();
     for (const row of refererRows.results) {
-      refererBuckets.set(normalizeReferer(row.key), (refererBuckets.get(normalizeReferer(row.key)) ?? 0) + row.count);
+      // 直接用 referer 列名，不做别名：别名在部分 D1 实现下会被聚合逻辑覆盖。
+      const referer: string = normalizeReferer(typeof row.referer === "string" ? row.referer : "");
+      refererBuckets.set(referer, (refererBuckets.get(referer) ?? 0) + (row.total ?? 0));
     }
+
+    const uvRows = await env.DB.prepare(
+      "SELECT substr(visited_at, 1, 10) AS day, COUNT(DISTINCT visitor_hash) AS total " +
+        "FROM visits WHERE visited_at >= ? AND visitor_hash IS NOT NULL GROUP BY day",
+    )
+      .bind(`${cutoff}T00:00:00.000Z`)
+      .all<{ day: string; total: number }>();
+    const uv: DailyCount[] = uvRows.results
+      .map((row): DailyCount => ({ day: row.day, count: row.total ?? 0 }))
+      .sort((left: DailyCount, right: DailyCount): number => left.day.localeCompare(right.day));
 
     const days: DailyCount[] = Array.from(dayBuckets.entries())
       .map(([day, count]: [string, number]): DailyCount => ({ day, count }))
@@ -252,8 +278,27 @@ export class AnalyticsService {
       .map(([device, count]: [string, number]): { device: string; count: number } => ({ device, count }))
       .sort((left: { count: number }, right: { count: number }): number => right.count - left.count)
       .slice(0, TOP_LIMIT);
+    const countries = Array.from(countryBuckets.entries())
+      .map(([country, count]: [string, number]): { country: string; count: number } => ({
+        country: country.length === 0 ? "未知" : country,
+        count,
+      }))
+      .sort((left: { count: number }, right: { count: number }): number => right.count - left.count)
+      .slice(0, TOP_LIMIT);
 
-    return { days, topPaths, referers: topReferers, devices };
+    const pv: number = days.reduce((sum: number, item: DailyCount): number => sum + item.count, 0);
+    const uvTotal: number = uv.reduce((sum: number, item: DailyCount): number => sum + item.count, 0);
+
+    return {
+      days,
+      topPaths,
+      referers: topReferers,
+      devices,
+      countries,
+      uv,
+      rangeDays: window,
+      totals: { pv, uv: uvTotal, days: days.length },
+    };
   }
 
   /**

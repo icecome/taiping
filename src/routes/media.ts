@@ -19,6 +19,7 @@ import { json, jsonError, jsonFromError, securityHeaders } from "../lib/response
 import { requireAdmin } from "../lib/auth";
 import { getSetting } from "../services/settings";
 import { getAdapter } from "../media/factory";
+import { allProviders, healthKey } from "../media/health";
 import { base64ToBytes } from "../lib/base64";
 import { sha256Hex } from "../lib/crypto";
 import { resolveStableUrl } from "../media/stable-url";
@@ -184,6 +185,131 @@ async function readUpload(
 }
 
 /**
+ * 读取 provider 健康状态：KV 中 media:health:* 与最近一次检查时间。
+ *
+ * @param env Worker 环境绑定。
+ * @returns 每个 provider 的健康标记。
+ */
+async function handleHealth(env: Env): Promise<Response> {
+  const providers = allProviders();
+  const items: Array<{ provider: string; healthy: boolean }> = [];
+  for (const provider of providers) {
+    const flag: string | null = await env.KV.get(healthKey(provider));
+    items.push({ provider, healthy: flag === "1" });
+  }
+  return json({ items });
+}
+
+/**
+ * 更新媒体资产的 alt 与 caption。
+ *
+ * @param request 入站请求。
+ * @param env Worker 环境绑定。
+ * @param assetId 资产 ID。
+ * @returns 更新后的资产行。
+ */
+async function handleUpdateAsset(request: Request, env: Env, assetId: string): Promise<Response> {
+  let body: Record<string, unknown>;
+  try {
+    const parsed: unknown = await request.json();
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("invalid");
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return jsonError("Invalid JSON body", 400, 40000);
+  }
+  const existing = await env.DB.prepare("SELECT id FROM media_assets WHERE id = ?")
+    .bind(assetId)
+    .first<{ id: string }>();
+  if (existing === null) {
+    throw new AppError("Media asset not found", 404, "MEDIA_NOT_FOUND");
+  }
+  const sets: string[] = [];
+  const params: Array<string | number> = [];
+  if (typeof body.alt === "string") {
+    sets.push("alt = ?");
+    params.push(body.alt.slice(0, 256));
+  }
+  if (typeof body.caption === "string") {
+    sets.push("caption = ?");
+    params.push(body.caption.slice(0, 512));
+  }
+  if (sets.length === 0) {
+    return jsonError("alt or caption is required", 400, 40000);
+  }
+  params.push(assetId);
+  await env.DB.prepare(`UPDATE media_assets SET ${sets.join(", ")} WHERE id = ?`)
+    .bind(...params)
+    .run();
+  const row = await env.DB.prepare(
+    "SELECT id, hash, mime, size, width, height, alt, caption, created_at FROM media_assets WHERE id = ?",
+  )
+    .bind(assetId)
+    .first();
+  return json(row);
+}
+
+/**
+ * 删除媒体资产：先尽力删各 provider 上的对象，再删 D1 记录。
+ *
+ * provider 删除失败不阻断流程：元数据删除后对象成为孤儿，
+ * 比让用户卡在「删不掉」的状态更符合运维需要，孤儿由 Cron 清理。
+ *
+ * @param env Worker 环境绑定。
+ * @param assetId 资产 ID。
+ * @returns 删除结果与失败的 provider 列表。
+ */
+async function handleDeleteAsset(env: Env, assetId: string): Promise<Response> {
+  const locations = await env.DB.prepare(
+    "SELECT provider, provider_key FROM media_locations WHERE asset_id = ?",
+  )
+    .bind(assetId)
+    .all<{ provider: string; provider_key: string }>();
+  const failed: string[] = [];
+  for (const location of locations.results) {
+    const provider: ProviderName | null = toProvider(location.provider);
+    if (provider === null) {
+      continue;
+    }
+    try {
+      await getAdapter(env, provider).delete({ key: location.provider_key, publicUrl: "", provider });
+    } catch (error) {
+      console.error(`[media.delete] provider=${provider} asset=${assetId}`, error);
+      failed.push(provider);
+    }
+  }
+  await env.DB.prepare("DELETE FROM media_assets WHERE id = ?").bind(assetId).run();
+  await env.KV.delete(`media:url:${assetId}`).catch((): void => undefined);
+  return json({ deleted: true, providerFailures: failed });
+}
+
+/**
+ * 重新把资产镜像到所有备用 provider。
+ *
+ * @param env Worker 环境绑定。
+ * @param assetId 资产 ID。
+ * @returns 投递结果。
+ */
+async function handleRemirror(env: Env, assetId: string): Promise<Response> {
+  const asset = await env.DB.prepare("SELECT id FROM media_assets WHERE id = ?")
+    .bind(assetId)
+    .first<{ id: string }>();
+  if (asset === null) {
+    throw new AppError("Media asset not found", 404, "MEDIA_NOT_FOUND");
+  }
+  await env.PUBLISH_QUEUE.send({
+    id: newId("job"),
+    post_id: "",
+    kind: "mirror_media",
+    status: "pending",
+    payload_json: JSON.stringify({ assetId }),
+    attempts: 0,
+  });
+  return json({ queued: true });
+}
+
+/**
  * 处理 multipart 上传请求。
  *
  * @param request 入站请求。
@@ -196,6 +322,9 @@ async function handleUpload(request: Request, env: Env): Promise<Response> {
     const hash: string = await sha256Hex(bytes);
     const assetId: string = hash.slice(0, 16);
     const postId: string = await resolveUploadPostId(request, env);
+    // 空串不等于 NULL：media_assets.post_id 有外键约束，空串会触发
+    // FOREIGN KEY constraint failed。独立媒体必须以 NULL 落库。
+    const postIdValue: string | null = postId.length === 0 ? null : postId;
 
     const configuredProvider: unknown = await getSetting<unknown>(
       env,
@@ -219,7 +348,7 @@ async function handleUpload(request: Request, env: Env): Promise<Response> {
         "VALUES (?, ?, ?, ?, NULL, NULL, ?, '', ?, ?) " +
         "ON CONFLICT(id) DO NOTHING",
     )
-      .bind(assetId, hash, mime, bytes.byteLength, filename, postId, now)
+      .bind(assetId, hash, mime, bytes.byteLength, filename, postIdValue, now)
       .run();
     await env.DB.prepare(
       "INSERT INTO media_locations " +
@@ -327,6 +456,23 @@ export async function handleMedia(request: Request, env: Env): Promise<Response 
     }
     if (request.method === "POST" && pathname === `${MEDIA_PREFIX}upload`) {
       return await handleUpload(request, env);
+    }
+    if (request.method === "GET" && pathname === `${MEDIA_PREFIX}health`) {
+      return await handleHealth(env);
+    }
+    const metaMatch: RegExpExecArray | null = /^\/api\/admin\/media\/assets\/([^/]+)$/.exec(pathname);
+    if (metaMatch !== null) {
+      const assetId: string = decodeURIComponent(metaMatch[1]);
+      if (request.method === "PATCH" || request.method === "PUT") {
+        return await handleUpdateAsset(request, env, assetId);
+      }
+      if (request.method === "DELETE") {
+        return await handleDeleteAsset(env, assetId);
+      }
+    }
+    const mirrorMatch: RegExpExecArray | null = /^\/api\/admin\/media\/assets\/([^/]+)\/mirror$/.exec(pathname);
+    if (mirrorMatch !== null && request.method === "POST") {
+      return await handleRemirror(env, decodeURIComponent(mirrorMatch[1]));
     }
     return jsonError("Media endpoint not found", 404, 40400);
   } catch (error) {

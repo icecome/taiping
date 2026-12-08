@@ -8,14 +8,18 @@ compatibility_flags = ["nodejs_compat"]
 
 # ---------------------------------------------------------------------------
 # 管理端静态资源：admin/ 由 Vite 构建到 dist/admin。
-# run_worker_first 保证 /api/* 先经 Worker（鉴权在 Worker 内完成），
-# 其余 /admin 请求由 assets 直接返回，未命中的子路径回退到 index.html。
+# run_worker_first 必须显式包含 /admin 与 /admin/*：否则 /admin 请求由 assets
+# 直接处理，Worker 内的 serveAdminAsset 永远收不到请求，后台入口 404。
+# html_handling = "none" 阻止 assets 把 index.html 映射到 "/"，保证 SSR 首页不被
+# 管理端 SPA 顶掉。not_found_handling = "none" 让未命中路径交回 Worker 继续分派。
 # dist/ 不入版本库：部署前必须执行 npm run build:admin（npm run deploy 已串联）。
 # ---------------------------------------------------------------------------
 [assets]
 directory = "./dist/admin"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/admin", "/admin/*"]
+html_handling = "none"
+not_found_handling = "none"
 
 # ---------------------------------------------------------------------------
 # 非敏感变量：wrangler 在运行时把所有 vars 暴露为字符串。

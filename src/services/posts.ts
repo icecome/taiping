@@ -55,6 +55,12 @@ export interface ListPostsOptions {
   page: number;
   /** 每页条数。 */
   pageSize: number;
+  /** 关键词，匹配标题、摘要与 slug。 */
+  keyword?: string;
+  /** 标签，匹配 frontmatter 中的 tags 数组。 */
+  tag?: string;
+  /** 排序方式：默认按发布时间，updated 按更新时间。 */
+  sort?: "published" | "updated";
 }
 
 /** 带标签的已发布文章，用于标签/归档页在内存中分组。 */
@@ -339,19 +345,40 @@ export class PostService {
     const page: number = Math.max(1, Math.floor(options.page));
     const pageSize: number = Math.min(10000, Math.max(1, Math.floor(options.pageSize)));
     const offset: number = (page - 1) * pageSize;
-    const where: string = options.status === undefined ? "" : " WHERE status = ?";
-    const countParams: (string | number)[] = options.status === undefined ? [] : [options.status];
-    const listParams: (string | number)[] = options.status === undefined ? [pageSize, offset] : [options.status, pageSize, offset];
+
+    // 动态拼装 WHERE：状态、关键词、标签三个条件可任意组合。
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
+    if (options.status !== undefined) {
+      conditions.push("status = ?");
+      params.push(options.status);
+    }
+    const keyword: string = (options.keyword ?? "").trim();
+    if (keyword.length > 0) {
+      // 标题、摘要、slug 任一命中即可；LIKE 通配符由参数值承载。
+      conditions.push("(title LIKE ? OR summary LIKE ? OR slug LIKE ?)");
+      const pattern: string = `%${keyword}%`;
+      params.push(pattern, pattern, pattern);
+    }
+    if (options.tag !== undefined && options.tag.trim().length > 0) {
+      // 标签存在 frontmatter_json 中，用 JSON 路径匹配，避免额外关联表。
+      conditions.push("id IN (SELECT post_id FROM post_content WHERE frontmatter_json LIKE ?)");
+      params.push(`%"${options.tag.trim()}"%`);
+    }
+    const where: string = conditions.length === 0 ? "" : ` WHERE ${conditions.join(" AND ")}`;
 
     const countResult = await env.DB.prepare(`SELECT COUNT(*) AS total FROM posts${where}`)
-      .bind(...countParams)
+      .bind(...params)
       .all<{ total: number }>();
     const total: number = countResult.results[0]?.total ?? 0;
 
+    const order: string = options.sort === "updated"
+      ? "updated_at DESC"
+      : "published_at DESC, created_at DESC";
     const listResult = await env.DB.prepare(
-      `SELECT * FROM posts${where} ORDER BY published_at DESC, created_at DESC LIMIT ? OFFSET ?`,
+      `SELECT * FROM posts${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
     )
-      .bind(...listParams)
+      .bind(...params, pageSize, offset)
       .all<PostRow>();
 
     return { items: listResult.results.map(postFromRow), total };

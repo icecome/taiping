@@ -21,6 +21,14 @@ const REVIEW_MODE_AUTO: string = "auto";
 export interface ListCommentsOptions {
   /** 按状态过滤；省略时返回全部状态。 */
   status?: CommentStatus;
+  /** 按所属文章过滤。 */
+  postId?: string;
+  /** 关键词，匹配作者名与正文。 */
+  keyword?: string;
+  /** 每页条数；省略时不限，保持既有调用方行为。 */
+  limit?: number;
+  /** 偏移量；与 limit 配合分页。 */
+  offset?: number;
 }
 
 /** 访客提交留言的输入。 */
@@ -122,14 +130,63 @@ export class CommentService {
   static async listAll(env: Env, options: ListCommentsOptions = {}): Promise<Comment[]> {
     let sql: string =
       "SELECT id, post_id, parent_id, author_name, author_email, content, status, created_at FROM comments";
+    const conditions: string[] = [];
     const params: (string | number)[] = [];
     if (options.status !== undefined) {
-      sql += " WHERE status = ?";
+      conditions.push("status = ?");
       params.push(options.status);
     }
+    if (options.postId !== undefined && options.postId.trim().length > 0) {
+      conditions.push("post_id = ?");
+      params.push(options.postId.trim());
+    }
+    const keyword: string = (options.keyword ?? "").trim();
+    if (keyword.length > 0) {
+      conditions.push("(author_name LIKE ? OR content LIKE ?)");
+      const pattern: string = `%${keyword}%`;
+      params.push(pattern, pattern);
+    }
+    if (conditions.length > 0) {
+      sql += ` WHERE ${conditions.join(" AND ")}`;
+    }
     sql += " ORDER BY created_at DESC, rowid DESC";
+    if (options.limit !== undefined) {
+      sql += " LIMIT ? OFFSET ?";
+      params.push(Math.max(1, Math.floor(options.limit)), Math.max(0, Math.floor(options.offset ?? 0)));
+    }
     const result = await env.DB.prepare(sql).bind(...params).all<CommentRow>();
     return result.results.map(commentFromRow);
+  }
+
+  /**
+   * 统计留言数量，条件与 listAll 一致。
+   *
+   * @param env Worker 环境绑定。
+   * @param options 查询条件；limit/offset 会被忽略。
+   * @returns 总条数。
+   */
+  static async count(env: Env, options: ListCommentsOptions = {}): Promise<number> {
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
+    if (options.status !== undefined) {
+      conditions.push("status = ?");
+      params.push(options.status);
+    }
+    if (options.postId !== undefined && options.postId.trim().length > 0) {
+      conditions.push("post_id = ?");
+      params.push(options.postId.trim());
+    }
+    const keyword: string = (options.keyword ?? "").trim();
+    if (keyword.length > 0) {
+      conditions.push("(author_name LIKE ? OR content LIKE ?)");
+      const pattern: string = `%${keyword}%`;
+      params.push(pattern, pattern);
+    }
+    const where: string = conditions.length === 0 ? "" : ` WHERE ${conditions.join(" AND ")}`;
+    const row = await env.DB.prepare(`SELECT COUNT(*) AS total FROM comments${where}`)
+      .bind(...params)
+      .first<{ total: number }>();
+    return row?.total ?? 0;
   }
 
   /**

@@ -3,7 +3,11 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { App } from "./App";
+// 样式加载顺序即层叠顺序：令牌 → 基础兜底 → 壳层/组件（后者覆盖前者）。
+// ui.css 放最后，因此它无需提高特异性即可覆盖 admin.css 的残留规则。
+import "./styles/tokens.css";
 import "./admin.css";
+import "./styles/ui.css";
 
 /**
  * 顶层错误边界：渲染期异常时展示可读提示，而不是白屏。

@@ -35,6 +35,12 @@ import type { Env, PublishJob } from "./types";
  * index.html，保证 hash 路由刷新后仍能加载 SPA。不带 [assets] 绑定的本地
  * 测试环境（无 ASSETS）返回 null，交由后续路由处理。
  *
+ * 注意：wrangler 4 的 assets 路由把目录内的 index.html 映射到 "/"，且
+ * run_worker_first 的 "/admin" 形态不一定生效。因此这里不依赖目录内的
+ * admin/index.html 是否被映射到 "/admin"：直接取根 index.html，命中即
+ * 作为管理端入口返回。仓库内的 admin/index.html 与 dist/admin/index.html
+ * 是同一份 Vite 产物，管理端 API 全部走 /api/admin/* 绝对路径，不受影响。
+ *
  * @param request 入站请求。
  * @param env Worker 环境绑定。
  * @param url 请求 URL。
@@ -52,19 +58,22 @@ async function serveAdminAsset(request: Request, env: Env, url: URL): Promise<Re
   if (url.pathname.startsWith("/api/admin/")) {
     return null;
   }
-  const target: URL = new URL(url.pathname === "/admin" ? "/admin/index.html" : url.pathname, url.origin);
-  const found: Response = await assets.fetch(new Request(target.toString(), request));
-  if (found.status !== 404) {
-    return withAdminHeaders(found);
+  // 先按原路径找资源（/admin/assets/*.js 等），未命中再回退入口 HTML。
+  const direct: Response = await assets.fetch(new Request(new URL(url.pathname, url.origin).toString(), request));
+  if (direct.status !== 404 && url.pathname !== "/admin") {
+    return withAdminHeaders(direct);
   }
-  const fallback: Response = await assets.fetch(new Request(new URL("/admin/index.html", url.origin).toString(), request));
-  if (fallback.status === 404) {
-    return null;
+  for (const entry of ["/index.html", "/admin/index.html"]) {
+    const fallback: Response = await assets.fetch(new Request(new URL(entry, url.origin).toString(), request));
+    if (fallback.status === 404) {
+      continue;
+    }
+    return new Response(fallback.body, {
+      status: 200,
+      headers: adminAssetHeaders({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }),
+    });
   }
-  return new Response(fallback.body, {
-    status: 200,
-    headers: adminAssetHeaders({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" }),
-  });
+  return null;
 }
 
 /**

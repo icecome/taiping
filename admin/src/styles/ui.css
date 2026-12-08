@@ -1,0 +1,3125 @@
+/**
+ * 管理端壳层与通用组件样式 · v2.1（ngx-admin / Eva）
+ *
+ * 与 admin.css 的分工：
+ * - admin.css 只保留仍必要的基础语义（body 字体、* box-sizing），
+ *   已被本文件取代的外观规则已从 admin.css 移除（见文件末尾说明）；
+ * - 本文件提供：新壳层（64px 顶栏 + 56px 图标栏）、通用组件外观，
+ *   以及**旧类名接管**（.toolbar / .notice / .card / .cards / .chart*），
+ *   让 10 个业务模块的 JSX 无需改动即可落到新观感。
+ *
+ * 层叠顺序：main.tsx 依次引入 tokens → admin → ui，因此本文件天然胜出，
+ * 无需提高选择器特异性来对抗 admin.css。
+ *
+ * 三条不可违反的规则：
+ * 1. 容器圆角 4px（卡片/输入框/弹窗），pill 只给主 CTA / 徽标 / 分段控件 / tag；
+ * 2. 静态卡片无阴影，边框 1px #e4e9f2；
+ * 3. 文字色只用 -text 刻度，实底刻度只做背景/色块。
+ */
+
+/* ==========================================================================
+   1. 全局基线
+   ========================================================================== */
+body {
+  background: var(--cf-bg-basic-3);
+  color: var(--cf-text-basic);
+  font-family: var(--cf-font-primary);
+  font-size: var(--cf-text-paragraph);
+  line-height: var(--cf-leading-paragraph);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: var(--cf-color-primary-text);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+code,
+kbd,
+samp,
+.mono {
+  font-family: var(--cf-font-mono);
+  font-size: 0.92em;
+}
+
+/* 标题统一 600：中文 700 在 13–16px 下笔画粘连 */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  color: var(--cf-text-basic);
+  font-weight: var(--cf-weight-semibold);
+  letter-spacing: normal;
+}
+
+h1 {
+  font-size: var(--cf-text-heading-5);
+  line-height: var(--cf-leading-heading);
+}
+
+h2 {
+  font-size: var(--cf-text-heading-6);
+  line-height: var(--cf-leading-subtitle);
+}
+
+h3 {
+  font-size: var(--cf-text-paragraph);
+  line-height: var(--cf-leading-subtitle);
+  font-weight: var(--cf-weight-semibold);
+}
+
+/* 焦点可见性分两类（WCAG 1.4.11 要求非文字控件 ≥3:1）：
+   半透明环 rgba(51,102,255,.32) 叠白底仅 1.56:1、叠页面底 1.51:1，**单独不达标**，
+   所以它只作强调层，可辨性必须由实色承担。
+   第一类（有实色边框的控件）：边框转主色 —— 见下方 ui-input / ui-btn 等各自规则。
+   第二类（无边框元素）：补 inset 实色内环 —— 见下方 .ui-focus-ring 工具类与各组件。 */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 1px;
+}
+
+/* 第二类通用写法：无边框元素聚焦时加 2px 实色内环（4.68:1） */
+.ui-focus-ring:focus-visible,
+.ui-icon-btn:focus-visible,
+.ui-nav-item:focus-visible,
+.ui-btn--plain:focus-visible,
+.ui-toast__close:focus-visible {
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 1px;
+  box-shadow: inset 0 0 0 2px var(--cf-color-primary);
+}
+
+/* 深色主题一律用实色环：半透明环叠深底仅 2.30:1。
+   #6999ff 对 #151a30 = 6.22:1、对卡片 #222b45 = 5.07:1、对浮层 #192038 = 5.82:1。 */
+:root[data-theme="dark"] :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline-color: #6999ff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline-color: #6999ff;
+  }
+}
+
+.ui-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: calc(var(--cf-z-topbar) + 1);
+  padding: var(--cf-space-2) var(--cf-space-4);
+  border-radius: 0 0 var(--cf-radius) 0;
+  background: var(--cf-color-primary);
+  color: var(--cf-text-control);
+  font-size: var(--cf-text-paragraph-2);
+  font-weight: var(--cf-weight-bold);
+}
+
+.ui-skip-link:focus {
+  left: 0;
+}
+
+.ui-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ==========================================================================
+   2. 壳层：顶栏 + 56px 图标栏 + 全宽内容区
+   ========================================================================== */
+/* 壳层：定高 + 各自滚动（UX v2.15 §1.3.4 方案 A）。
+   不用 min-height + sticky —— 那种写法依赖「滚动参照是整页」，短列表时侧栏会停在上半截。
+   改为 shell 定高 100vh + overflow:hidden，侧栏与主区各自滚动：
+   侧栏物理上不参与滚动，不可能脱落，是从机制上消除该类 bug，而不是把数值调对。 */
+.ui-shell {
+  display: grid;
+  grid-template-columns: var(--cf-sidebar-current) minmax(0, 1fr);
+  grid-template-rows: var(--cf-topbar-height) minmax(0, 1fr);
+  grid-template-areas:
+    "topbar topbar"
+    "sidebar main";
+  height: 100vh;
+  overflow: hidden;
+  background: var(--cf-bg-basic-3);
+  color: var(--cf-text-basic);
+  font-family: var(--cf-font-primary);
+  font-size: var(--cf-text-paragraph);
+  /* 只过渡列宽本身；卡片不加 transition，否则会同时缩放 + 重排，产生抖动 */
+  transition: grid-template-columns var(--cf-duration-base) var(--cf-ease-out);
+}
+
+/* 侧栏两态：单一真源，CSS 与 React 都读 data-sidebar */
+.ui-shell[data-sidebar="expanded"] {
+  --cf-sidebar-current: var(--cf-sidebar-expanded);
+}
+
+.ui-shell[data-sidebar="collapsed"] {
+  --cf-sidebar-current: var(--cf-sidebar-width);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-shell {
+    transition: none;
+  }
+}
+
+/* --- 顶栏：64px 实底，不用毛玻璃 ---
+   它现在就是 grid 第一行，天然常驻，**不再需要 sticky**（sticky 会和新的滚动容器打架）。 */
+.ui-topbar {
+  grid-area: topbar;
+  z-index: var(--cf-z-topbar);
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-3);
+  height: var(--cf-topbar-height);
+  padding: 0 var(--cf-space-6);
+  border-bottom: 1px solid var(--cf-border-basic-4);
+  background: var(--cf-bg-basic-1);
+}
+
+.ui-topbar__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+  min-width: 0;
+}
+
+.ui-topbar__logo {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--cf-radius);
+  background: var(--cf-color-primary);
+  color: var(--cf-text-control);
+  font-size: var(--cf-text-caption);
+  font-weight: var(--cf-weight-bold);
+  letter-spacing: -0.02em;
+}
+
+.ui-topbar__title {
+  margin: 0;
+  font-size: var(--cf-text-paragraph);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-paragraph);
+  color: var(--cf-text-basic);
+  white-space: nowrap;
+}
+
+/* 顶栏只显示当前页面名（品牌在侧栏顶部，不重复） */
+.ui-topbar__page {
+  margin: 0;
+  font-size: var(--cf-text-paragraph);
+  font-weight: var(--cf-weight-semibold);
+  color: var(--cf-text-basic);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.ui-topbar__spacer {
+  margin-left: auto;
+}
+
+.ui-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+  flex: none;
+}
+
+.ui-topbar__user {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+}
+
+.ui-topbar__avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--cf-color-primary-tint);
+  color: var(--cf-color-primary-text);
+  font-size: var(--cf-text-caption);
+  font-weight: var(--cf-weight-semibold);
+  text-transform: uppercase;
+}
+
+/* 顶栏主题下拉：原生 select，外观收敛到 28px 高 */
+.ui-topbar__select {
+  height: var(--cf-control-sm);
+  padding: 0 var(--cf-space-2);
+  border: 1px solid var(--cf-border-control);
+  border-radius: var(--cf-radius);
+  background: var(--cf-bg-basic-1);
+  color: var(--cf-text-basic);
+  font-family: inherit;
+  font-size: var(--cf-text-caption);
+  font-weight: var(--cf-weight-semibold);
+  cursor: pointer;
+}
+
+.ui-topbar__select:hover {
+  border-color: var(--cf-border-control-hover);
+}
+
+/* 顶栏图标按钮：可点区 36×36 */
+.ui-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--cf-control-md);
+  height: var(--cf-control-md);
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cf-radius);
+  background: transparent;
+  color: var(--cf-text-hint);
+  cursor: pointer;
+  transition: background var(--cf-duration-fast) var(--cf-ease-standard),
+    color var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+.ui-icon-btn:hover {
+  background: var(--cf-color-primary-tint);
+  color: var(--cf-text-basic);
+}
+
+.ui-icon-btn[aria-expanded="true"] {
+  background: var(--cf-color-primary-tint);
+  color: var(--cf-color-primary-text);
+}
+
+/* 桌面端不需要抽屉触发器（切换控件在侧栏内，见 .ui-sidebar__collapse） */
+.ui-sidebar-toggle {
+  display: none;
+}
+
+/* =========================================================================
+   滚动条：全局屏蔽原生，统一自绘
+   -------------------------------------------------------------------------
+   规则只有三条，目的是让「哪里出现滚动条」变成显式决策，而不是浏览器默认行为：
+   1. 全局 scrollbar-width / ::-webkit-scrollbar 收敛为 8px 细轨道；
+   2. 只有**确实需要滚动**的容器才允许出现滚动条（.ui-main / .ui-sidebar / .ui-table-wrap）；
+   3. 其余容器一律 `overflow: hidden` 或 `scrollbar-width: none`，绝不出现第二条滚动条。
+
+   为什么必须这样做：v2.15 把页面改成 shell 定高 + 各自滚动之后，
+   浏览器默认会在 .ui-shell / .ui-main / .ui-sidebar / 表格横滚容器上同时画出
+   4 条原生滚动条，视觉上「滚动条太多」，且原生滚动条在小尺寸下宽窄不一。
+   ========================================================================= */
+
+/* 1. 全局自绘（Firefox / Chromium 各一套）
+   ⚠️ 不要把 scrollbar-width 挂在 `*` 上：那会给**每个**可滚容器预留槽位，
+   即使内容不溢出也在底部/右侧留一条轨道 —— 正是「不该有滚动条的位置出现滚动条」。
+   只在真正需要滚动的两个容器上声明。 */
+.ui-main,
+.ui-sidebar,
+.ui-scroll-y {
+  scrollbar-width: thin;
+  scrollbar-color: var(--cf-scrollbar-thumb) var(--cf-scrollbar-track);
+}
+
+*::-webkit-scrollbar {
+  width: var(--cf-scrollbar-size);
+  height: var(--cf-scrollbar-size);
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--cf-scrollbar-track);
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: var(--cf-radius-full);
+  background: var(--cf-scrollbar-thumb);
+  /* 轨道透明 + 内侧留白，滚动条看起来是浮在内容上的细条，而不是占位的灰块 */
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--cf-scrollbar-thumb-hover);
+  background-clip: content-box;
+}
+
+/* 角落方块去掉（两条滚动条交叉处的白块） */
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* 2. 只允许这两个容器出滚动条，且**滚动条不占位**。
+   scrollbar-gutter: auto 在 Windows 上仍会为 auto 预留槽位，
+   即使内容不溢出也在底部留一条可见轨道（用户反馈的「不该有滚动条的位置出现滚动条」）。
+   解决：① gutter 用 stable 之外的值不预留；② 隐藏滚动条时用 scrollbar-width: none，
+   需要的尺寸完全由 .ui-main / .ui-sidebar 自身的内容高度决定。 */
+.ui-main,
+.ui-sidebar {
+  scrollbar-gutter: auto;
+  scroll-behavior: smooth;
+}
+
+/* 3. 明确禁止出现的滚动条位置 */
+.ui-shell,
+.ui-topbar,
+.ui-content,
+.ui-card,
+.ui-stat,
+.ui-dialog__body {
+  overflow: hidden;
+}
+
+/* 主区内的卡片若需纵向滚动（如长表格），用这个类显式声明，不用内联 style */
+.ui-scroll-y {
+  max-height: var(--cf-scroll-max, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 分段控件 / 图标条：横向可滚但不显示滚动条 */
+.ui-segmented::-webkit-scrollbar,
+.ui-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+/* --- 侧栏：完整导航 + 显式切换（UX v2.15 §1.3） ---
+   宽度由 .ui-shell 的 grid 首列决定，自身只撑满该列；
+   **禁止 :hover / :focus-within 改宽度或 position** —— 那会造成误触展开与键盘弹跳。 */
+.ui-sidebar {
+  grid-area: sidebar;
+  z-index: var(--cf-z-sidebar);
+  height: 100%;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--cf-border-basic-4);
+  background: var(--cf-bg-basic-1);
+  overflow-x: hidden;
+  /* 用 overlay 而非 auto：内容不溢出时**不出滚动条、不留槽位**；
+     溢出时滚动条浮在内容之上，不挤压 240px 内的文字宽度。
+     这是「不该有滚动条的位置不要出现滚动条」的直接手段。 */
+  overflow-y: overlay;
+  overscroll-behavior: contain;
+}
+
+/* --- 侧栏顶部品牌行：expanded 是 logo + 标题 + 右侧 ‹；collapsed 只留 logo --- */
+.ui-sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+  flex: none;
+  min-height: var(--cf-topbar-height);
+  padding: 0 var(--cf-space-5);
+  border-bottom: 1px solid var(--cf-border-basic-3);
+  min-width: 0;
+}
+
+.ui-sidebar__brand-logo {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--cf-radius);
+  background: var(--cf-color-primary);
+  color: var(--cf-text-control);
+  font-size: var(--cf-text-caption);
+  font-weight: var(--cf-weight-bold);
+  letter-spacing: -0.02em;
+}
+
+.ui-sidebar__brand-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph-2);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.ui-sidebar__collapse {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cf-radius);
+  background: transparent;
+  color: var(--cf-text-hint);
+  cursor: pointer;
+  transition: background var(--cf-duration-fast) var(--cf-ease-standard),
+    color var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+.ui-sidebar__collapse:hover {
+  background: var(--cf-bg-hover);
+  color: var(--cf-text-basic);
+}
+
+/* 第二类无边框元素 → 实色内环（半透明环单独不达标） */
+.ui-sidebar__collapse:focus-visible {
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 1px;
+  box-shadow: inset 0 0 0 2px var(--cf-color-primary);
+}
+
+/* collapsed：品牌行收成单行居中，切换按钮落到 logo 下方独立一行 */
+.ui-shell[data-sidebar="collapsed"] .ui-sidebar__brand {
+  flex-direction: column;
+  justify-content: center;
+  /* align-items:center 不可省：column 后交叉轴是水平方向，默认 stretch
+     会把 30px 按钮拉成 56px 宽，而不是居中 */
+  align-items: center;
+  gap: var(--cf-space-1);
+  padding: var(--cf-space-3) 0;
+  min-height: 0;
+}
+
+.ui-shell[data-sidebar="collapsed"] .ui-sidebar__brand-title {
+  display: none;
+}
+
+.ui-shell[data-sidebar="expanded"] .ui-sidebar__collapse {
+  margin-left: auto;
+}
+
+.ui-sidebar__nav {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: var(--cf-space-4) 0;
+}
+
+.ui-sidebar__group {
+  display: flex;
+  flex-direction: column;
+  padding: var(--cf-space-2) 0;
+}
+
+.ui-sidebar__group + .ui-sidebar__group {
+  border-top: 1px solid var(--cf-border-basic-3);
+  margin-top: var(--cf-space-1);
+}
+
+.ui-sidebar__group-title {
+  /* 与 .ui-nav-item 同一竖直基准：nav-item 是 margin-left 12 + padding-left 20 = 32px，
+     分组标题必须同样到 32px，否则标题比图标列左移 12px（用户反馈的对齐问题）。 */
+  padding: var(--cf-space-1) var(--cf-space-3) var(--cf-space-2) calc(var(--cf-space-3) + var(--cf-space-5));
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-caption);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* collapsed 下文字一律 display:none —— 不用 opacity:0。
+   原因：opacity:0 的元素仍被读屏朗读（与 aria-label 重复播报），
+   且配合父级 overflow 会被裁成半截文字，正是用户反馈的「左侧文字被裁」。 */
+.ui-shell[data-sidebar="collapsed"] .ui-sidebar__group-title {
+  display: none;
+}
+
+.ui-sidebar__foot {
+  flex: none;
+  padding: var(--cf-space-3) 0 var(--cf-space-4);
+  border-top: 1px solid var(--cf-border-basic-3);
+}
+
+.ui-sidebar__user {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+  /* 与导航项、分组标题同一内容轴：12px 外边距 + 20px 内边距 = 32px */
+  margin: 0 var(--cf-space-3);
+  padding: var(--cf-space-2) var(--cf-space-2) var(--cf-space-2) var(--cf-space-5);
+  border-radius: var(--cf-radius);
+  min-width: 0;
+}
+
+.ui-sidebar__user:hover {
+  background: var(--cf-bg-hover);
+}
+
+.ui-sidebar__avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--cf-color-primary-tint);
+  color: var(--cf-color-primary-text);
+}
+
+.ui-sidebar__user-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.ui-sidebar__user-name {
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph-2);
+  font-weight: var(--cf-weight-semibold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-sidebar__user-sub {
+  color: var(--cf-text-hint);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-sidebar__logout {
+  flex: none;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--cf-radius);
+  background: transparent;
+  color: var(--cf-text-hint);
+  cursor: pointer;
+  transition: background var(--cf-duration-fast) var(--cf-ease-standard),
+    color var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+.ui-sidebar__logout:hover {
+  background: var(--cf-color-danger-tint);
+  color: var(--cf-color-danger-text);
+}
+
+/* 收起态：只留头像 + 退出，两者竖排居中；文字全隐。
+   56px 宽减去 2×12px 外边距只剩 32px，头像 30px 刚好放得下，
+   所以这里把左右内边距归零，避免头像被挤出可见区。 */
+.ui-shell[data-sidebar="collapsed"] .ui-sidebar__user {
+  flex-direction: column;
+  gap: var(--cf-space-1);
+  padding: var(--cf-space-2) 0;
+  margin: 0 var(--cf-space-3);
+}
+
+.ui-shell[data-sidebar="collapsed"] .ui-sidebar__user-meta {
+  display: none;
+}
+
+.ui-shell[data-sidebar="collapsed"] .ui-sidebar__logout {
+  margin-left: 0;
+}
+
+.ui-sidebar__hint {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+  /* 同 §group-title：对齐到 nav-item 的 32px 内容轴 */
+  padding: 0 var(--cf-space-3) 0 calc(var(--cf-space-3) + var(--cf-space-5));
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ui-sidebar__hint > svg {
+  flex: none;
+}
+
+.ui-sidebar__hint-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* collapsed：只留盾牌图标并水平居中。
+   hint 自身 padding 归零 + foot 不设左右 padding，否则 56px 宽下 20px 图标会被挤出可见区
+   （表现为图标只露右半截）。 */
+.ui-shell[data-sidebar="collapsed"] .ui-sidebar__hint {
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+}
+
+.ui-shell[data-sidebar="collapsed"] .ui-sidebar__hint-text {
+  display: none;
+}
+
+/* 导航项：44px 高。expanded 左内边距 20px + 图标 + 文字；collapsed 图标居中 */
+.ui-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+  height: 44px;
+  margin: 0 var(--cf-space-3);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--cf-radius);
+  background: transparent;
+  color: var(--cf-text-hint);
+  font-family: inherit;
+  font-size: var(--cf-text-paragraph-2);
+  font-weight: var(--cf-weight-regular);
+  line-height: var(--cf-leading-paragraph-2);
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  /* 不用 overflow:hidden —— 会把负偏移的选中竖条裁掉；
+     文字截断改由 .ui-nav-item__label 自己的 ellipsis 负责。 */
+  transition: background var(--cf-duration-fast) var(--cf-ease-standard),
+    color var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+/* 展开态：左内边距 20px，让图标与品牌 logo、分组标题落在同一条竖线 */
+.ui-shell[data-sidebar="expanded"] .ui-nav-item {
+  padding: 0 var(--cf-space-2) 0 var(--cf-space-5);
+}
+
+/* 折叠态：图标水平居中（(56 − 20)/2 = 18px 由 margin 吸收） */
+.ui-shell[data-sidebar="collapsed"] .ui-nav-item {
+  justify-content: center;
+  margin: 0 var(--cf-space-3);
+  padding: 0;
+}
+
+.ui-nav-item:hover {
+  background: var(--cf-bg-hover);
+  color: var(--cf-text-basic);
+  text-decoration: none;
+}
+
+.ui-nav-item[aria-current="page"] {
+  background: var(--cf-bg-hover);
+  color: var(--cf-color-primary-text);
+  font-weight: var(--cf-weight-semibold);
+}
+
+/* 选中竖条 4px，贴 56px 栏左缘。
+   达标的真正载体是「形状」：位置符号是无边框的独立色带（带），提示标记是四边成框、
+   仅左边加粗（框）。宽度 4px / 3px 只是**冗余维度**，不提升色弱用户的可辨性
+   （1px 差肉眼不可辨），保留理由是与 team-lead 裁定一致、成本为零。
+   ⚠️ 禁止用「宽度分档」单独宣称无障碍达标。 */
+/* 选中竖条 4px，贴**侧栏左缘**（位置符号的本义是「这一行在哪」）。
+   ⚠️ `.ui-nav-item` 已移除 overflow:hidden，否则负偏移的 ::before 会被元素自身裁掉
+   （这个坑用 grep 查不出，只能靠截图 —— 曾是「选中态没有竖条」的成因）。
+   两态偏移不同：collapsed 项左右边距 12px → left:-12px；
+   expanded 项左右边距 12px → 同样是 left:-12px 即侧栏左缘。故两态统一 -12px。 */
+.ui-nav-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--cf-space-3));
+  top: 50%;
+  transform: translateY(-50%);
+  height: 24px;
+  width: 4px;
+  border-radius: var(--cf-radius-full);
+  background: var(--cf-color-primary);
+}
+
+.ui-nav-item__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.ui-nav-item__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* collapsed 下文字 display:none（不用 opacity:0，理由见 group-title） */
+.ui-shell[data-sidebar="collapsed"] .ui-nav-item__label {
+  display: none;
+}
+
+/* 待办徽标：expanded 完整胶囊；collapsed 退化为图标右上 8px 红点 */
+.ui-nav-item__badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--cf-radius-full);
+  background: var(--cf-color-danger);
+  color: var(--cf-text-control);
+  font-size: 11px;
+  font-weight: var(--cf-weight-semibold);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  flex: none;
+}
+
+.ui-shell[data-sidebar="collapsed"] .ui-nav-item__badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  min-width: 8px;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+}
+
+/* --- 主内容区：独立滚动容器（顶栏与侧栏因此常驻常驻不动） --- */
+.ui-main {
+  grid-area: main;
+  min-width: 0;
+  /* overlay：不溢出时无条无槽；溢出时条浮于内容之上，不挤压卡片宽度 */
+  overflow-y: overlay;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 通用栅格：设置页与详情页的两列/四列卡片布局。
+   auto-fit 而不是固定列数：1440 下 4 列、1024 下 2 列、≤720 单列，
+   都由同一份声明推导，不需要在断点里重复写列数。 */
+.ui-grid {
+  display: grid;
+  gap: var(--cf-gutter);
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  align-items: start;
+  min-width: 0;
+}
+
+/* 设置页：密钥状态清单与运维按钮行 */
+.ui-secrets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cf-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-secrets li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+  padding: var(--cf-space-1) var(--cf-space-3);
+  border: 1px solid var(--cf-border-basic-4);
+  border-radius: var(--cf-radius);
+  background: var(--cf-bg-basic-2);
+  font-size: var(--cf-text-caption);
+}
+
+.ui-ops-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cf-space-2);
+}
+
+.ui-ops-row .ui-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ui-grid--2 {
+  /* 明确两列：auto-fit minmax(320px,1fr) 在 1440px 会排成 3 列，
+     把「运维」单独挤到第二行，与设计意图（2×2）不符。 */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 900px) {
+  .ui-grid--2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ui-content {
+  width: 100%;
+  min-width: 0;
+  padding: var(--cf-content-padding);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cf-space-6);
+  /* 内容区自身不滚动：滚动只由 .ui-main 一层承担。
+     若不显式写 visible，某些浏览器会把 .content 也当成可滚容器，
+     叠出第二层滚动条（用户反馈的「滚动条太多」）。 */
+  overflow: visible;
+}
+
+.ui-content > * {
+  min-width: 0;
+}
+
+/* ==========================================================================
+   3. 页头与分区
+   ========================================================================== */
+.ui-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--cf-space-3);
+  margin-bottom: var(--cf-space-6);
+}
+
+.ui-page-head__text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.ui-page-head h1 {
+  margin: 0;
+  font-size: var(--cf-text-heading-5);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-heading);
+  color: var(--cf-text-basic);
+}
+
+.ui-page-head p {
+  margin: var(--cf-space-1) 0 0;
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.ui-page-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cf-space-2);
+}
+
+.ui-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cf-space-3);
+  min-width: 0;
+}
+
+.ui-section__head {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-3);
+  min-width: 0;
+}
+
+.ui-section__head h2 {
+  margin: 0;
+  font-size: var(--cf-text-heading-6);
+  font-weight: var(--cf-weight-semibold);
+  color: var(--cf-text-basic);
+}
+
+.ui-section__head h3 {
+  margin: 0;
+  font-size: var(--cf-text-paragraph);
+  font-weight: var(--cf-weight-semibold);
+  color: var(--cf-text-basic);
+}
+
+.ui-section__head .ui-section__hint {
+  margin: 0;
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+}
+
+.ui-section__head > .ui-btn,
+.ui-section__head > a {
+  margin-left: auto;
+}
+
+/* 区块头的文字链接是无边框元素 → 第二类焦点，补实色内环。
+   （.ui-btn 子元素已由 .ui-btn:focus-visible 的第一类规则覆盖，这里只管裸 <a>） */
+.ui-section__head > a:focus-visible {
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 1px;
+  box-shadow: inset 0 0 0 2px var(--cf-color-primary);
+}
+
+/* 仪表盘主区 + 侧区（2fr / 1fr） */
+/* 指标卡栅格：专用于 4–6 张 .ui-stat 的并排展示。
+   与 .ui-dashboard-grid 区分清楚：
+   - .ui-stat-grid    → 指标卡一排（auto-fit，1440 下 6 列、1024 下 3 列、窄屏 2 列）
+   - .ui-dashboard-grid → 仪表盘主区左右分区（2fr + 1fr），不是指标卡用的
+   混用会导致 6 张卡挤成 2 列，且卡片被拉高居中。 */
+/* 仪表盘快捷入口卡片：一行式卡片，与指标卡视觉同族但不带数字 */
+.ui-quick-actions {
+  display: grid;
+  gap: var(--cf-gutter);
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  margin: 0 0 var(--cf-space-6);
+}
+
+.ui-quick-card {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-3);
+  padding: var(--cf-card-padding);
+  border: 1px solid var(--cf-card-border);
+  border-radius: var(--cf-card-radius);
+  background: var(--cf-card-bg);
+  color: var(--cf-text-basic);
+  text-decoration: none;
+  transition: border-color var(--cf-duration-fast) var(--cf-ease-standard),
+    background var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+.ui-quick-card:hover {
+  border-color: var(--cf-color-primary);
+  background: var(--cf-bg-hover);
+  text-decoration: none;
+}
+
+.ui-quick-card__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--cf-radius);
+  background: var(--cf-color-primary-tint);
+  color: var(--cf-color-primary-text);
+}
+
+.ui-quick-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ui-quick-card__title {
+  font-size: var(--cf-text-paragraph);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-paragraph);
+}
+
+.ui-quick-card__hint {
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+}
+
+.ui-stat-grid {
+  display: grid;
+  gap: var(--cf-gutter);
+  /* 显式 6 列，而不是 auto-fit minmax(180px,1fr)。
+     auto-fit 在可用宽度不足 6×180+gutter 时会少排一列并把最后一张挤到下一行
+     （实测 1440px 下出现 5+1 换行），而指标卡应始终等宽铺满一行。 */
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: stretch;
+  margin-bottom: var(--cf-space-6);
+  min-width: 0;
+}
+
+/* 指标卡数量少于 6 时（如统计页 4 张），按实际数量等分，不留空列 */
+.ui-stat-grid--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.ui-dashboard-grid {
+  display: grid;
+  gap: var(--cf-space-6);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+.ui-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cf-space-6);
+  min-width: 0;
+}
+
+/* ==========================================================================
+   4. 按钮：默认 4px 方角，pill 只给主 CTA
+   ========================================================================== */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cf-space-2);
+  /* 垂直居中以「盒高 + inline-flex 居中」承担，不靠 padding 折行高。
+     line-height 取 1.2（中文安全行高）而不是 1：line-height:1 时
+     中文字形的实际墨迹中心低于盒中心，视觉偏上，这是用户反馈的
+     「文字不垂直居中、上下间距不一样」的真实成因。
+     padding 上下用 var(--cf-space-2) 对称值，水平保持原值。 */
+  min-height: var(--cf-control-md);
+  padding: var(--cf-space-2) var(--cf-btn-padding-x);
+  border: 1px solid var(--cf-border-control);
+  border-radius: var(--cf-radius);
+  background: transparent;
+  color: var(--cf-text-basic);
+  font-family: inherit;
+  font-size: var(--cf-text-button);
+  font-weight: var(--cf-weight-bold);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--cf-duration-fast) var(--cf-ease-standard),
+    border-color var(--cf-duration-fast) var(--cf-ease-standard),
+    color var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+.ui-btn:hover {
+  background: var(--cf-bg-basic-2);
+  border-color: var(--cf-border-control-hover);
+}
+
+.ui-btn:active {
+  background: var(--cf-bg-basic-3);
+}
+
+.ui-btn--primary {
+  border-color: var(--cf-color-primary);
+  border-radius: var(--cf-radius-pill); /* 主 CTA 是唯一的 pill 按钮 */
+  background: var(--cf-color-primary);
+  color: var(--cf-text-control);
+  /* 只改水平内边距；垂直内边距继承基类，保证与次按钮同高同基线 */
+  padding-top: var(--cf-space-2);
+  padding-bottom: var(--cf-space-2);
+  padding-left: var(--cf-space-5);
+  padding-right: var(--cf-space-5);
+}
+
+.ui-btn--primary:hover {
+  border-color: var(--cf-color-primary-hover);
+  background: var(--cf-color-primary-hover);
+}
+
+.ui-btn--primary:active {
+  border-color: var(--cf-color-primary-active);
+  background: var(--cf-color-primary-active);
+}
+
+/* 工具栏/表格行内的 primary：保持 4px，不抢 pill 的语义 */
+.ui-btn--rect {
+  border-radius: var(--cf-radius);
+}
+
+.ui-btn--tinted {
+  border-color: transparent;
+  background: var(--cf-color-primary-tint);
+  color: var(--cf-color-primary-text);
+}
+
+.ui-btn--tinted:hover {
+  border-color: transparent;
+  background: var(--cf-color-primary-tint);
+  color: var(--cf-color-primary-hover);
+}
+
+.ui-btn--plain {
+  min-height: var(--cf-control-sm);
+  padding: var(--cf-btn-padding-sm);
+  border-color: transparent;
+  background: transparent;
+  color: var(--cf-color-primary-text);
+  font-size: var(--cf-text-button-sm);
+}
+
+.ui-btn--plain:hover {
+  border-color: transparent;
+  background: var(--cf-color-primary-tint);
+}
+
+.ui-btn--danger {
+  border-color: transparent;
+  background: var(--cf-color-danger-tint);
+  color: var(--cf-color-danger-text);
+}
+
+.ui-btn--danger:hover {
+  border-color: transparent;
+  background: var(--cf-color-danger-tint-strong);
+}
+
+.ui-btn--destructive-solid {
+  border-color: var(--cf-color-danger);
+  background: var(--cf-color-danger);
+  color: var(--cf-text-control);
+  /* 白字 3.41:1 仅满足「大字」标准：14px + 700 是达标依据，不要降字重 */
+  font-size: var(--cf-text-button);
+  font-weight: var(--cf-weight-bold);
+}
+
+.ui-btn--destructive-solid:hover {
+  border-color: var(--cf-color-danger-hover);
+  background: var(--cf-color-danger-hover);
+}
+
+.ui-btn--sm {
+  min-height: var(--cf-control-sm);
+  padding: var(--cf-btn-padding-sm);
+  font-size: var(--cf-text-button-sm);
+}
+
+.ui-btn--lg {
+  min-height: var(--cf-control-lg);
+  padding: 12px 24px;
+  font-size: var(--cf-text-button);
+}
+
+.ui-btn--block {
+  width: 100%;
+}
+
+.ui-btn:disabled,
+.ui-btn[aria-disabled="true"] {
+  border-color: var(--cf-border-basic-4);
+  background: var(--cf-bg-basic-2);
+  color: var(--cf-text-disabled);
+  cursor: not-allowed;
+}
+
+.ui-btn--primary:disabled,
+.ui-btn--destructive-solid:disabled {
+  border-color: var(--cf-border-basic-4);
+  background: var(--cf-bg-basic-4);
+  color: var(--cf-text-disabled);
+}
+
+/* 按钮焦点：次要按钮（透明底 + #7b8794 边框）→ 第一类，边框转主色承担可辨性。
+   但 primary / destructive-solid 是实心按钮，边框本就是主色或危险色，
+   「边框转色」在它们身上毫无视觉变化，必须改用实色内环（白，在实底上才可见）。 */
+.ui-btn:focus-visible {
+  border-color: var(--cf-border-primary);
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 1px;
+}
+
+.ui-btn--primary:focus-visible,
+.ui-btn--destructive-solid:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--cf-text-control);
+}
+
+.ui-btn--busy {
+  pointer-events: none;
+}
+
+/* 图标按钮（顶栏/表格行） */
+.ui-btn--icon {
+  width: var(--cf-control-md);
+  min-width: var(--cf-control-md);
+  padding: 0;
+  flex: none;
+}
+
+.ui-btn__spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: ui-spin 700ms linear infinite;
+}
+
+/* ==========================================================================
+   5. 表单控件
+   ========================================================================== */
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 字段内元素的顺序契约：label → 控件 → hint → error。
+   hint 若被渲染在控件之前（例如调用方把 hint 放在 children 前面），
+   会出现「说明文字跑到输入框上方」的错位；这里用 order 兜底保证顺序稳定。 */
+.ui-field > label { order: 1; }
+.ui-field > .ui-input,
+.ui-field > .ui-select,
+.ui-field > .ui-textarea,
+.ui-field > input,
+.ui-field > select,
+.ui-field > textarea,
+.ui-field > .ui-switch,
+.ui-field > ul { order: 2; }
+.ui-field > .ui-field__hint { order: 3; }
+.ui-field > .ui-field__error { order: 4; }
+
+/* 卡片体内相邻字段之间的间距：Field 自身只有内部 gap，没有外部 margin，
+   两个 Field 紧挨时提示文字会贴在下一个字段的 label 上（设置页实测）。
+   统一由 .ui-card__body 的直接子元素间距承担。 */
+.ui-card__body > * + * {
+  margin-top: var(--cf-space-3);
+}
+
+/* 卡片体内字段与开关混排时，开关本身已含内边距，避免叠加后过大 */
+.ui-card__body > .ui-switch + .ui-field,
+.ui-card__body > .ui-field + .ui-switch {
+  margin-top: var(--cf-space-2);
+}
+
+.ui-field > label {
+  margin: 0;
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-label);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-caption);
+}
+
+.ui-input,
+.ui-select,
+.ui-textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--cf-control-md);
+  /* 上下 padding 对称（7px 源自 (36 − 21) / 2 − 1px 边框），
+     与按钮同一套「盒高 + 对称内边距」策略，保证控件横向并排时基线一致。 */
+  padding: 7px var(--cf-space-4);
+  /* 控件边框必须 #7b8794（3.66:1）；#e4e9f2 只给卡片 */
+  border: 1px solid var(--cf-border-control);
+  border-radius: var(--cf-radius);
+  background: var(--cf-bg-basic-1);
+  color: var(--cf-text-basic);
+  font-family: inherit;
+  font-size: var(--cf-text-paragraph);
+  line-height: var(--cf-leading-paragraph);
+  transition: border-color var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+.ui-select {
+  padding-right: var(--cf-space-2);
+  cursor: pointer;
+}
+
+.ui-input::placeholder,
+.ui-textarea::placeholder {
+  color: var(--cf-text-hint);
+}
+
+.ui-input:hover,
+.ui-select:hover,
+.ui-textarea:hover {
+  border-color: var(--cf-border-control-hover);
+}
+
+.ui-input:focus-visible,
+.ui-select:focus-visible,
+.ui-textarea:focus-visible {
+  border-color: var(--cf-border-primary);
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 0;
+}
+
+.ui-textarea {
+  min-height: 120px;
+  padding: var(--cf-space-2) 16px;
+  line-height: var(--cf-leading-subtitle);
+  resize: vertical;
+}
+
+.ui-input:disabled,
+.ui-select:disabled,
+.ui-textarea:disabled {
+  background: var(--cf-bg-basic-2);
+  color: var(--cf-text-disabled);
+  cursor: not-allowed;
+}
+
+.ui-input[aria-invalid="true"],
+.ui-textarea[aria-invalid="true"] {
+  border-color: var(--cf-color-danger-text);
+  outline-color: var(--cf-color-danger-outline);
+}
+
+.ui-field__hint {
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+}
+
+.ui-field__error {
+  color: var(--cf-color-danger-text);
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+}
+
+/* 开关：底层原生 checkbox，键盘与读屏天然可用 */
+.ui-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+  min-height: var(--cf-control-md);
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph);
+  cursor: pointer;
+}
+
+.ui-switch input {
+  appearance: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+  border-radius: var(--cf-radius-full);
+  background: var(--cf-border-basic-5);
+  position: relative;
+  cursor: pointer;
+  transition: background var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+.ui-switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform var(--cf-duration-fast) var(--cf-ease-out);
+}
+
+.ui-switch input:checked {
+  background: var(--cf-color-primary);
+}
+
+.ui-switch input:checked::after {
+  transform: translateX(16px);
+}
+
+.ui-switch input:focus-visible {
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 2px;
+}
+
+.ui-switch__desc {
+  display: block;
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+}
+
+/* 分段控件：外层 pill、内项 pill，选中项白底 + 1px 边框 + 600 */
+.ui-segmented {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--cf-border-basic-4);
+  border-radius: var(--cf-radius-pill);
+  background: var(--cf-bg-basic-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ui-segmented::-webkit-scrollbar {
+  display: none;
+}
+
+.ui-segmented__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 var(--cf-space-3);
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: var(--cf-radius-pill);
+  background: transparent;
+  color: var(--cf-text-hint);
+  font-family: inherit;
+  font-size: var(--cf-text-caption);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-caption);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--cf-duration-fast) var(--cf-ease-standard),
+    color var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+.ui-segmented__item:hover {
+  background: var(--cf-color-primary-tint);
+  color: var(--cf-text-basic);
+}
+
+.ui-segmented__item[aria-pressed="true"] {
+  border-color: var(--cf-border-basic-4);
+  background: var(--cf-bg-basic-1);
+  color: var(--cf-text-basic);
+  font-weight: var(--cf-weight-semibold);
+}
+
+.ui-segmented__count {
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+  font-weight: var(--cf-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-segmented__item[aria-pressed="true"] .ui-segmented__count {
+  color: var(--cf-color-primary-text);
+}
+
+/* 筛选栏：卡片容器 */
+/* ==========================================================================
+   页面级结构：页头与分区头
+   --------------------------------------------------------------------------
+   这两个类原先只存在于设计预览 preview.html，真实 ui.css 缺失，
+   导致业务页写了 `page-head` 却没有对应样式（布局会退回裸 flex）。
+   ========================================================================== */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--cf-space-3);
+  margin-bottom: var(--cf-space-6);
+}
+
+.page-head__text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.page-head__text h1 {
+  margin: 0;
+  font-size: var(--cf-text-heading-5);
+  font-weight: var(--cf-weight-bold);
+  line-height: var(--cf-leading-heading-5);
+}
+
+.page-head__text p {
+  margin: var(--cf-space-1) 0 0;
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.page-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cf-space-2);
+}
+
+.page-head__actions .ui-btn {
+  flex: none;
+}
+
+.section__head {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-3);
+  min-width: 0;
+  margin-top: var(--cf-space-4);
+}
+
+.section__head h2 {
+  margin: 0;
+  font-size: var(--cf-text-heading-6);
+  font-weight: var(--cf-weight-bold);
+  line-height: var(--cf-leading-heading-6);
+}
+
+.section__head .spacer,
+.section__head > .ui-pagination__spacer {
+  margin-left: auto;
+}
+
+.ui-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--cf-space-3);
+  padding: var(--cf-card-padding);
+  border: 1px solid var(--cf-card-border);
+  border-radius: var(--cf-card-radius);
+  background: var(--cf-card-bg);
+}
+
+.ui-filterbar .ui-field {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.ui-filterbar__actions {
+  display: flex;
+  gap: var(--cf-space-2);
+  margin-left: auto;
+}
+
+.ui-search {
+  /* 搜索框本身没有可见 label（靠 placeholder + aria-label），
+     但 .ui-filterbar 用 align-items: flex-end，其他字段都带 label 而它没有，
+     会导致搜索框比其他控件低一个「label + gap」的高度，基线不齐。
+     这里用一个等高占位（label 行高 16px + gap 6px = 22px）把基线拉平，
+     占位对读屏隐藏，不产生重复的可见文字。 */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 220px;
+  min-width: 200px;
+}
+
+.ui-search::before {
+  content: "";
+  display: block;
+  height: var(--cf-leading-caption);
+  /* 与 .ui-field > label 同高，仅占位不显示文字 */
+}
+
+.ui-search__box {
+  /* 图标是 absolute，必须以这一层为定位基准；
+     若只有 .ui-search 是 relative，图标会相对带占位伪元素的外层偏移，落到输入框外。 */
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.ui-search__icon::before {
+  /* 放大镜：圆环 + 斜柄，纯 CSS，不引图标字体 */
+  content: "";
+  display: block;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.ui-search__icon::after {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 14px;
+  width: 4px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(45deg);
+  transform-origin: left center;
+}
+
+.ui-search .ui-input {
+  padding-left: 36px;
+}
+
+.ui-search__icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  color: var(--cf-text-hint);
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   6. 卡片、指标、数据表
+   ========================================================================== */
+.ui-card {
+  min-width: 0;
+  padding: var(--cf-card-padding);
+  border: 1px solid var(--cf-card-border);
+  border-radius: var(--cf-card-radius);
+  background: var(--cf-card-bg);
+  /* Eva 显式 card-shadow: none —— 静态卡片永不投影 */
+  box-shadow: none;
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.ui-card--flush {
+  padding: 0;
+  overflow: hidden;
+}
+
+.ui-card__header {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-3);
+  padding: var(--cf-space-4) var(--cf-space-6);
+  border-bottom: 1px solid var(--cf-card-divider);
+  min-width: 0;
+}
+
+.ui-card__header h2,
+.ui-card__header h3 {
+  margin: 0;
+  font-size: var(--cf-text-paragraph);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-paragraph);
+  color: var(--cf-text-basic);
+}
+
+.ui-card__body {
+  padding: var(--cf-card-padding);
+}
+
+/* 指标网格 */
+.ui-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--cf-gutter);
+}
+
+/* 指标卡：标签在上、数值在下 */
+.ui-stat {
+  display: flex;
+  flex-direction: column;
+  /* 内容左对齐、贴顶：指标卡是数据展示，不是按钮文案，居中对齐会让数字位置随卡片宽度漂移 */
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  gap: var(--cf-space-1);
+  min-width: 0;
+  min-height: 88px;
+  padding: var(--cf-card-padding);
+  border: 1px solid var(--cf-card-border);
+  border-radius: var(--cf-card-radius);
+  background: var(--cf-card-bg);
+  box-shadow: none;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+a.ui-stat,
+button.ui-stat,
+.ui-stat[role="button"] {
+  cursor: pointer;
+}
+
+a.ui-stat:hover,
+button.ui-stat:hover,
+.ui-stat[role="button"]:hover {
+  border-color: var(--cf-border-control);
+  text-decoration: none;
+}
+
+.ui-stat__label {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.ui-stat__value {
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-metric);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-stat__delta {
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 指标卡底部静态说明（如「前台可见」「需处理」）。
+   与 __delta 区分：__delta 是环比数值（当前无 delta 字段，不渲染），
+   __hint 是不带涨跌语义的纯描述文字，永远不使用语义色。 */
+.ui-stat__hint {
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+}
+
+.ui-stat__delta--up {
+  color: var(--cf-color-success-text);
+}
+
+.ui-stat__delta--down {
+  color: var(--cf-color-danger-text);
+}
+
+/* 表格容器 */
+.ui-table-wrap {
+  width: 100%;
+  min-width: 0;
+  /* 只允许横向滚动；纵向由外层 .ui-main 承担，避免表格自己再长出一条竖滚动条 */
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--cf-card-border);
+  border-radius: var(--cf-card-radius);
+  background: var(--cf-card-bg);
+}
+
+/* 卡片内的表格不再套外框，避免框套框 */
+.ui-card--flush > .ui-table-wrap {
+  border: 0;
+  border-radius: 0;
+}
+
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.ui-table th {
+  position: sticky;
+  /* 滚动容器已从 window 换成 .ui-main，而顶栏不在 .ui-main 内，
+     所以表头贴顶应为 top: 0（原 top: 64px 会在表头上方留 64px 空洞）。 */
+  top: 0;
+  z-index: 10;
+  height: 40px;
+  padding: 0 var(--cf-space-4);
+  text-align: left;
+  vertical-align: middle;
+  color: var(--cf-text-hint);
+  background: var(--cf-bg-basic-2);
+  font-size: var(--cf-text-caption);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-caption);
+  white-space: nowrap;
+  border-bottom: 1px solid var(--cf-border-basic-5);
+}
+
+.ui-table td {
+  height: 48px;
+  padding: var(--cf-space-3) var(--cf-space-4);
+  vertical-align: middle;
+  color: var(--cf-text-basic);
+  border-bottom: 1px solid var(--cf-card-divider);
+}
+
+/* 首末列内边距对齐卡片 24px 基准（这是最容易出脏边的地方） */
+.ui-table th:first-child,
+.ui-table td:first-child {
+  padding-left: var(--cf-space-6);
+}
+
+.ui-table th:last-child,
+.ui-table td:last-child {
+  padding-right: var(--cf-space-6);
+}
+
+.ui-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ui-table tbody tr {
+  transition: background var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+.ui-table tbody tr:hover {
+  background: var(--cf-bg-hover);
+}
+
+.ui-table--compact td {
+  height: 40px;
+  padding-top: var(--cf-space-2);
+  padding-bottom: var(--cf-space-2);
+}
+
+.ui-table--compact th {
+  height: 36px;
+}
+
+.ui-table__primary {
+  display: block;
+  max-width: clamp(200px, 26vw, 380px);
+  overflow: hidden;
+  color: var(--cf-text-basic);
+  font-weight: var(--cf-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-table__sub {
+  display: block;
+  margin-top: 1px;
+  max-width: clamp(200px, 26vw, 380px);
+  overflow: hidden;
+  color: var(--cf-text-hint);
+  font-family: var(--cf-font-mono);
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-table__num {
+  color: var(--cf-text-hint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.ui-table__actions {
+  display: flex;
+  align-items: center;
+  /* 按钮组靠右，但组内每一项用同一高度与同一基线，避免「编辑/转草稿/…」竖向不齐、
+     以及「复制」在宽列里因 flex-end 而竖向孤立。 */
+  justify-content: flex-end;
+  gap: var(--cf-space-1);
+  min-height: var(--cf-control-sm);
+}
+
+/* 行内链接型按钮（编辑 / 复制 / 转草稿）：统一 28px 高、内容居中、去掉上下 padding 偏差 */
+.ui-table__actions .ui-btn,
+.ui-table__actions .ui-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--cf-control-sm);
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 1.2;
+}
+
+/* 表格内按钮：4px 方角、28px 高 */
+.ui-table .ui-btn {
+  min-height: var(--cf-control-sm);
+  padding: var(--cf-btn-padding-sm);
+  border-radius: var(--cf-radius);
+  font-size: var(--cf-text-button-sm);
+  font-weight: var(--cf-weight-bold);
+}
+
+.ui-table--compact .ui-btn {
+  min-height: 26px;
+  padding: 5px 10px;
+}
+
+/* ==========================================================================
+   7. 状态徽标（pill，12/600）
+   ========================================================================== */
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px var(--cf-space-2);
+  border-radius: var(--cf-radius-pill);
+  font-size: var(--cf-text-caption);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-caption);
+  white-space: nowrap;
+}
+
+.ui-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ui-badge--ok {
+  background: var(--cf-color-success-tint-strong);
+  color: var(--cf-color-success-text);
+}
+
+.ui-badge--warn {
+  background: var(--cf-color-warning-tint-strong);
+  color: var(--cf-color-warning-text);
+}
+
+.ui-badge--danger {
+  background: var(--cf-color-danger-tint-strong);
+  color: var(--cf-color-danger-text);
+}
+
+.ui-badge--info {
+  background: var(--cf-color-info-tint-strong);
+  color: var(--cf-color-info-text);
+}
+
+.ui-badge--neutral {
+  border: 1px solid var(--cf-border-basic-4);
+  background: var(--cf-bg-basic-2);
+  color: var(--cf-text-hint);
+}
+
+.ui-badge--plain::before {
+  display: none;
+}
+
+/* 标签 chip：pill、浅底 */
+.ui-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--cf-space-2);
+  border: 1px solid var(--cf-border-basic-4);
+  border-radius: var(--cf-radius-pill);
+  background: var(--cf-bg-basic-2);
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+  white-space: nowrap;
+}
+
+.ui-tagrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cf-space-1);
+}
+
+/* ==========================================================================
+   8. 空态 / 骨架 / 错误 / 提示条
+   ========================================================================== */
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cf-space-2);
+  padding: var(--cf-space-12) var(--cf-space-6);
+  border: 1px dashed var(--cf-border-basic-5);
+  border-radius: var(--cf-card-radius);
+  background: var(--cf-bg-basic-1);
+  text-align: center;
+}
+
+.ui-empty__icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: var(--cf-space-1);
+  border-radius: var(--cf-radius);
+  background: var(--cf-bg-basic-2);
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-heading-6);
+}
+
+.ui-empty h3 {
+  margin: 0;
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-paragraph);
+}
+
+.ui-empty p {
+  margin: 0;
+  max-width: 420px;
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.ui-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--cf-space-2);
+  margin-top: var(--cf-space-2);
+}
+
+.ui-skeleton {
+  border-radius: var(--cf-radius);
+  background: linear-gradient(
+    90deg,
+    var(--cf-bg-basic-2) 0%,
+    var(--cf-bg-basic-4) 50%,
+    var(--cf-bg-basic-2) 100%
+  );
+  background-size: 200% 100%;
+  animation: ui-shimmer 1.4s var(--cf-ease-standard) infinite;
+}
+
+.ui-skeleton--line {
+  height: 12px;
+}
+
+.ui-skeleton--title {
+  width: 40%;
+  height: 20px;
+}
+
+.ui-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cf-space-3);
+  padding: var(--cf-space-3) var(--cf-space-4);
+  border: 1px solid var(--cf-color-danger-text);
+  border-radius: var(--cf-radius);
+  background: var(--cf-color-danger-tint-strong);
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.ui-error__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cf-space-2);
+  padding: var(--cf-space-3) var(--cf-space-4);
+  border: 1px solid var(--cf-border-basic-4);
+  border-radius: var(--cf-radius);
+  background: var(--cf-bg-basic-1);
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+/* 边框弱化：纯语义色边框在浅底上抢眼，用 24–32% 透明度即可区分语气而不压过内容 */
+.ui-banner--info {
+  border-color: rgba(0, 149, 255, 0.24);
+  background: var(--cf-color-info-tint-strong);
+}
+
+.ui-banner--ok {
+  border-color: rgba(0, 214, 143, 0.28);
+  background: var(--cf-color-success-tint-strong);
+}
+
+.ui-banner--warn {
+  border-color: rgba(255, 170, 0, 0.32);
+  background: var(--cf-color-warning-tint-strong);
+}
+
+/* ==========================================================================
+   9. Toast
+   ========================================================================== */
+.ui-toast-region {
+  position: fixed;
+  right: var(--cf-space-6);
+  bottom: var(--cf-space-6);
+  z-index: var(--cf-z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cf-space-2);
+  pointer-events: none;
+}
+
+.ui-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--cf-space-2);
+  min-width: 240px;
+  max-width: 380px;
+  padding: var(--cf-space-3) var(--cf-space-4);
+  border: 1px solid var(--cf-border-basic-4);
+  border-radius: var(--cf-radius);
+  background: var(--cf-popover-bg);
+  box-shadow: var(--cf-shadow);
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+  animation: ui-toast-in var(--cf-duration-fast) var(--cf-ease-out);
+  pointer-events: auto;
+}
+
+.ui-toast--ok {
+  border-left: 3px solid var(--cf-color-success);
+}
+
+.ui-toast--danger {
+  border-left: 3px solid var(--cf-color-danger);
+}
+
+/* info 的蓝 #0095ff 与主色 #3366ff 同色系，左侧蓝带最容易被读成「这项被选中」，
+   因此 info toast 不用竖条：靠全边框区分即可（ok/danger 色相离得远，保留语义竖条）。 */
+.ui-toast--info {
+  border: 1px solid rgba(0, 149, 255, 0.24);
+}
+
+.ui-toast__close {
+  margin-left: auto;
+  min-width: 24px;
+  min-height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--cf-radius);
+  background: transparent;
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  cursor: pointer;
+}
+
+.ui-toast__close:hover {
+  background: var(--cf-bg-hover);
+  color: var(--cf-text-basic);
+}
+
+/* ==========================================================================
+   10. 弹窗（原生 dialog，自带焦点陷阱与 Esc）
+   ========================================================================== */
+.ui-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--cf-border-basic-4);
+  border-radius: var(--cf-radius);
+  background: var(--cf-popover-bg);
+  color: var(--cf-text-basic);
+  box-shadow: var(--cf-shadow-modal);
+}
+
+.ui-dialog--wide {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.ui-dialog::backdrop {
+  background: var(--cf-bg-backdrop);
+}
+
+.ui-dialog__body {
+  padding: var(--cf-space-6);
+}
+
+.ui-dialog__title {
+  margin: 0 0 var(--cf-space-2);
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-metric-sm);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-subtitle);
+}
+
+.ui-dialog__desc {
+  margin: 0;
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-button);
+  line-height: 1.6;
+}
+
+.ui-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--cf-space-2);
+  padding: 0 var(--cf-space-6) var(--cf-space-6);
+}
+
+.ui-dialog[open] {
+  animation: ui-dialog-in var(--cf-duration-fast) var(--cf-ease-out);
+}
+
+/* ==========================================================================
+   11. 分页
+   ========================================================================== */
+.ui-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cf-space-2);
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.ui-pagination__spacer {
+  margin-left: auto;
+}
+
+.ui-pagination [aria-current="page"] {
+  color: var(--cf-text-basic);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--cf-weight-semibold);
+}
+
+/* ==========================================================================
+   12. 图表：纯 CSS 条形 + SVG 面积图容器
+   ========================================================================== */
+.ui-barlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cf-space-3);
+}
+
+.ui-barlist__row {
+  display: grid;
+  grid-template-columns: minmax(80px, 30%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--cf-space-3);
+  min-width: 0;
+}
+
+.ui-barlist__label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 轨道与填充可能被渲染成 span，必须显式 block，否则 height/width 不生效 */
+.ui-barlist__track {
+  display: block;
+  height: 8px;
+  border-radius: var(--cf-radius-full);
+  background: var(--cf-bg-basic-4);
+  overflow: hidden;
+}
+
+.ui-barlist__fill {
+  display: block;
+  height: 8px;
+  min-width: 2px;
+  border-radius: var(--cf-radius-full);
+  background: var(--cf-chart-1);
+  transition: width var(--cf-duration-base) var(--cf-ease-out);
+}
+
+.ui-barlist__value {
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 图例：8px 圆点 + 12px 文字 */
+.ui-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cf-space-4);
+}
+
+.ui-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cf-text-hint);
+  font-family: inherit;
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+  cursor: pointer;
+}
+
+.ui-legend__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ui-legend__item[aria-pressed="false"] {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+/* SVG 图表容器：宽度自适应，高度由 aspect-ratio 固定以保证骨架不跳动 */
+.ui-chart {
+  width: 100%;
+  min-width: 0;
+}
+
+.ui-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.ui-chart__axis {
+  fill: var(--cf-chart-axis);
+  font-size: 11px;
+  font-weight: var(--cf-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-chart__grid {
+  stroke: var(--cf-chart-grid);
+  stroke-width: 1;
+}
+
+.ui-chart__baseline {
+  stroke: var(--cf-border-basic-5);
+  stroke-width: 1;
+}
+
+/* ==========================================================================
+   13. 旧类名接管：让 10 个业务模块的 JSX 不改一行就落到新观感
+   --------------------------------------------------------------------------
+   接管原则：选择器特异性不低于被取代的旧规则（旧规则多为单类选择器），
+   并保留旧类的功能语义：.toolbar 是横向 flex + 右侧按钮，
+   .cards 是自适应栅格，.card 是白卡 + strong 大数字 + span 说明。
+   ========================================================================== */
+
+/* --- .toolbar：横向 flex 容器 + 右侧按钮（h2 撑开左侧） --- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cf-space-2);
+  margin-bottom: var(--cf-space-4);
+}
+
+.toolbar h2 {
+  margin: 0 auto 0 0;
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-heading-5);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-heading);
+}
+
+.toolbar h3 {
+  margin: 0 auto 0 0;
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-heading-6);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-subtitle);
+}
+
+/* 分页等纯文字工具条：次要文字，不与标题争重 */
+.toolbar > span {
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- .notice：页面内提示条（信息语气），全站 16 处使用 ---
+   边框用 rgba(0,149,255,.24) 弱化：纯 #0095ff 在浅底上过于抢眼，会与主 CTA 争视觉重量。
+   保留 3px 左侧标记，与位置符号区分靠的是**形状**：notice 是四边成框、仅左边加粗（框），
+   侧栏选中的是无边框独立色带（带）。宽度 3px / 4px 仅为冗余，不承担可辨性。 */
+.notice {
+  margin: 0 0 var(--cf-space-4);
+  padding: 10px 16px;
+  border: 1px solid rgba(0, 149, 255, 0.24);
+  border-left: 3px solid var(--cf-color-info);
+  border-radius: var(--cf-radius);
+  background: var(--cf-color-info-tint-strong);
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+/* --- .cards：自适应栅格（6 张指标卡在 1440px 下自动成 6 列） --- */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--cf-gutter);
+  margin-bottom: var(--cf-space-6);
+}
+
+/* --- .card：白卡 + 1px 边框 + 4px 圆角 + 无阴影；strong 是数值、span 是标签 --- */
+.card {
+  min-width: 0;
+  padding: var(--cf-card-padding);
+  border: 1px solid var(--cf-card-border);
+  border-radius: var(--cf-card-radius);
+  background: var(--cf-card-bg);
+  box-shadow: none;
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.card strong {
+  display: block;
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-metric);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.card span {
+  display: block;
+  margin-top: var(--cf-space-1);
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+/* 可点击的指标卡（仪表盘 role="button"） */
+.card[role="button"] {
+  cursor: pointer;
+  transition: border-color var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+.card[role="button"]:hover {
+  border-color: var(--cf-border-control);
+}
+
+/* 整卡可点：边框是装饰性的 #e4e9f2，「边框转色」在聚焦态辨识度不够，
+   必须按第二类补 2px 实色内环（#3366ff = 4.68:1），否则键盘用户看不见焦点。 */
+.card[role="button"]:focus-visible {
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 1px;
+  box-shadow: inset 0 0 0 2px var(--cf-color-primary);
+}
+
+/* --- .chart：纯 CSS 水平条形图（统计页 PV 趋势用） --- */
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: var(--cf-space-5);
+}
+
+.chart-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: var(--cf-space-3);
+  min-width: 0;
+}
+
+.chart-label {
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 三层结构：.chart-row > .chart-track（槽）> .chart-fill（填充）
+ * 理由（UX v2.6 §6A.2 / 视觉 v2.9 §7.2 注 C）：原先 `.chart-bar` 是 1fr 列的唯一子元素，
+ * 百分比基准本身正确，但**没有槽**——条悬空、看不出「满格在哪」。
+ * 加槽后 0% 仍有灰条可见、100% 被填充完全覆盖，两者都对才说明结构正确。
+ * 注意：`.chart-fill` 取代旧的 `.chart-bar` 单层元素，不要与旧规则并存。
+ * 这是本期唯一一处业务 JSX 调整（AnalyticsDashboard.tsx 加一层 div，不动 key/状态/计算）。 */
+.chart-track {
+  height: 8px;
+  min-width: 0;
+  border-radius: var(--cf-radius-full);
+  /* 槽是「背景填充区」，语义上用 bg 而非 border。
+     用 --cf-border-basic-4 虽然当前取色相同（都是 #e4e9f2），但语义错误：
+     border 系变量被注释为「仅装饰性分隔」，将来若调整边框色会误伤图表。 */
+  background: var(--cf-bg-basic-4);
+  overflow: hidden;
+}
+
+.chart-fill {
+  height: 100%;
+  min-width: 2px;
+  border-radius: var(--cf-radius-full);
+  background: var(--cf-chart-1);
+}
+
+.chart-value {
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-caption);
+  line-height: var(--cf-leading-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* --- 元素级旧规则接管：admin.css 的全局 button/input/th,td 观感改为 Eva --- */
+button {
+  /* 与 .ui-btn 同一条居中策略：line-height 1.2（不是 1），
+     上下对称 padding。line-height:1 会让中文字形视觉偏上。 */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-size: var(--cf-text-button);
+  font-weight: var(--cf-weight-bold);
+  line-height: 1.2;
+  padding: var(--cf-space-2) var(--cf-btn-padding-x-sm);
+  border: 1px solid var(--cf-border-control);
+  border-radius: var(--cf-radius);
+  background: transparent;
+  color: var(--cf-text-basic);
+  cursor: pointer;
+  transition: background var(--cf-duration-fast) var(--cf-ease-standard),
+    border-color var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--cf-border-control-hover);
+  background: var(--cf-bg-basic-2);
+}
+
+button:disabled {
+  border-color: var(--cf-border-basic-4);
+  background: var(--cf-bg-basic-2);
+  color: var(--cf-text-disabled);
+  cursor: not-allowed;
+}
+
+/* 裸 <button>（业务模块大量直接使用）同样有实色边框 → 第一类焦点：
+   边框转主色承担可辨性，否则只落到全局 :where() 的半透明环（1.56:1）等于没有焦点提示。 */
+button:focus-visible {
+  border-color: var(--cf-border-primary);
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 1px;
+}
+
+label {
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: var(--cf-text-paragraph);
+  color: var(--cf-text-basic);
+  background: var(--cf-bg-basic-1);
+  border: 1px solid var(--cf-border-control);
+  border-radius: var(--cf-radius);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--cf-border-primary);
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 0;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--cf-color-primary);
+}
+
+/* --- 裸 table：业务模块大量直接用 <table>，统一成 ui-table 外观 --- */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+th,
+td {
+  padding: var(--cf-space-3) var(--cf-space-4);
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--cf-card-divider);
+}
+
+th {
+  height: 40px;
+  color: var(--cf-text-hint);
+  background: var(--cf-bg-basic-2);
+  font-size: var(--cf-text-caption);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-caption);
+  white-space: nowrap;
+  border-bottom: 1px solid var(--cf-border-basic-5);
+}
+
+td {
+  height: 48px;
+  color: var(--cf-text-basic);
+}
+
+tbody tr {
+  transition: background var(--cf-duration-fast) var(--cf-ease-standard);
+}
+
+tbody tr:hover {
+  background: var(--cf-bg-hover);
+}
+
+/* 表格内按钮：行操作 4px、28px 高 */
+td button {
+  min-height: var(--cf-control-sm);
+  padding: var(--cf-btn-padding-sm);
+  font-size: var(--cf-text-button-sm);
+  font-weight: var(--cf-weight-bold);
+}
+
+td button + button {
+  margin-left: var(--cf-space-2);
+}
+
+/* 表格内的等宽标识（slug / R2 键 / 路径） */
+td code {
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-caption);
+  overflow-wrap: anywhere;
+}
+
+/* 表格行内链接（如统计页「打开」）是无边框元素，走第二类焦点：
+   全局 :where() 优先级为 0，容易被其它规则盖掉，这里显式补实色内环。
+   注意用 :where(td) 降低左侧权重，避免与 .ui-table 内的链接规则互相压制。 */
+:where(td, th) a:focus-visible {
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 1px;
+  box-shadow: inset 0 0 0 2px var(--cf-color-primary);
+}
+
+/* --- .empty / .error：State.tsx 与各模块的兜底状态 --- */
+.empty {
+  padding: var(--cf-space-12) var(--cf-space-6);
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  text-align: center;
+}
+
+.empty p {
+  margin: 0 0 var(--cf-space-3);
+}
+
+.error {
+  margin: 0 0 var(--cf-space-4);
+  padding: var(--cf-space-3) var(--cf-space-4);
+  border: 1px solid var(--cf-color-danger-text);
+  border-radius: var(--cf-radius);
+  background: var(--cf-color-danger-tint-strong);
+  color: var(--cf-color-danger-text);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+/* --- 登录视图 --- */
+.login {
+  width: min(400px, calc(100vw - 32px));
+  margin: 12vh auto 0;
+  padding: var(--cf-space-6);
+  border: 1px solid var(--cf-card-border);
+  border-radius: var(--cf-radius);
+  background: var(--cf-card-bg);
+  box-shadow: none;
+}
+
+.login h1 {
+  margin: 0 0 var(--cf-space-1);
+  color: var(--cf-text-basic);
+  font-size: var(--cf-text-metric-sm);
+  font-weight: var(--cf-weight-semibold);
+  line-height: var(--cf-leading-subtitle);
+}
+
+.login p {
+  margin: 0 0 var(--cf-space-5);
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-paragraph-2);
+  line-height: var(--cf-leading-paragraph-2);
+}
+
+.login label {
+  display: block;
+  margin-bottom: var(--cf-space-4);
+  color: var(--cf-text-hint);
+  font-size: var(--cf-text-label);
+  font-weight: var(--cf-weight-semibold);
+}
+
+.login input {
+  display: block;
+  width: 100%;
+  min-height: var(--cf-control-md);
+  margin-top: 6px;
+  padding: 7px 16px;
+}
+
+.login button {
+  width: 100%;
+  min-height: var(--cf-control-lg);
+  border-color: var(--cf-color-primary);
+  border-radius: var(--cf-radius-pill);
+  background: var(--cf-color-primary);
+  color: var(--cf-text-control);
+  font-size: var(--cf-text-button);
+  font-weight: var(--cf-weight-bold);
+}
+
+.login button:hover:not(:disabled) {
+  border-color: var(--cf-color-primary-hover);
+  background: var(--cf-color-primary-hover);
+}
+
+/* 登录按钮的边框本身就是主色 → 「边框转色」在聚焦态无变化，第一类规则在此失效。
+   这类「边框已是主色」的实心按钮必须改用实色内环（第二类写法），否则只有半透明环。 */
+.login button:focus-visible {
+  outline: 3px solid var(--cf-color-primary-outline);
+  outline-offset: 1px;
+  box-shadow: inset 0 0 0 2px var(--cf-text-control);
+}
+
+/* --- 编辑器分栏（Editor.tsx 使用的 .editor-split / .editor-preview） --- */
+.editor-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--cf-gutter);
+  align-items: start;
+}
+
+.editor-preview {
+  max-height: 60vh;
+  padding: var(--cf-space-3) var(--cf-space-4);
+  border: 1px solid var(--cf-card-border);
+  border-radius: var(--cf-radius);
+  background: var(--cf-bg-basic-2);
+  overflow: auto;
+}
+
+.editor-preview img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--cf-radius);
+}
+
+/* ==========================================================================
+   14. 动效关键帧
+   ========================================================================== */
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ui-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes ui-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ==========================================================================
+   15. 响应式
+   ========================================================================== */
+
+/* 桌面端不渲染侧栏遮罩 */
+.ui-sidebar__scrim {
+  display: none;
+}
+
+/* --- ≤1279px：主区与侧区上下堆叠 --- */
+@media (max-width: 1279px) {
+  .ui-stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ui-stat-grid--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+
+  .ui-dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* --- ≤1023px：侧栏变抽屉（240px，始终带文字），由顶栏汉堡开关 --- */
+@media (max-width: 1023px) {
+  .ui-shell {
+    /* 单列布局：侧栏退出 grid，成为 fixed 抽屉，因此不受 --cf-sidebar-current 影响 */
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "topbar"
+      "main";
+    transition: none;
+  }
+
+  .ui-content {
+    padding: 20px 16px 24px;
+  }
+
+  /* 抽屉：默认移出视口；[data-open="true"] 滑出覆盖。
+     宽度固定 240px 且始终显示文字 —— 移动端没有"折叠成图标"这个中间态。 */
+  .ui-sidebar {
+    /* grid-area 必须显式清掉：窄屏 .ui-shell 的 grid-template-areas 只有 "topbar" "main"，
+       不存在名为 sidebar 的区域。残留的 grid-area:sidebar 会让 CSS 隐式创建轨道，
+       把 position:fixed 的抽屉摆到视口外（实测 rect.x=240，用户看到抽屉不出现）。
+       这条 grep 查不出——声明本身没错，是桌面规则在窄屏残留。 */
+    grid-area: auto;
+    position: fixed;
+    top: var(--cf-topbar-height);
+    left: 0;
+    width: var(--cf-sidebar-expanded);
+    height: calc(100vh - var(--cf-topbar-height));
+    transform: translateX(-100%);
+    box-shadow: none;
+    transition: transform var(--cf-duration-fast) var(--cf-ease-out);
+    /* 保证抽屉内文字不被裁 */
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .ui-sidebar[data-open="true"] {
+    transform: translateX(0);
+    box-shadow: var(--cf-shadow);
+  }
+
+  /* 抽屉内一律显示完整文字与胶囊徽标：覆盖 data-sidebar="collapsed" 的隐藏规则。
+     用 .ui-shell[data-sidebar] 前缀提高特异性，避免被上面的 display:none 压制。 */
+  .ui-shell[data-sidebar] .ui-sidebar .ui-nav-item__label,
+  .ui-shell[data-sidebar] .ui-sidebar .ui-sidebar__group-title,
+  .ui-shell[data-sidebar] .ui-sidebar .ui-sidebar__hint-text {
+    display: block;
+    opacity: 1;
+  }
+
+  .ui-shell[data-sidebar] .ui-sidebar .ui-sidebar__brand-title {
+    display: block;
+  }
+
+  .ui-shell[data-sidebar] .ui-sidebar .ui-sidebar__brand {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--cf-space-2);
+    padding: 0 var(--cf-space-5);
+    min-height: var(--cf-topbar-height);
+  }
+
+  .ui-shell[data-sidebar] .ui-sidebar .ui-nav-item {
+    justify-content: flex-start;
+    padding: 0 var(--cf-space-2) 0 var(--cf-space-5);
+  }
+
+  .ui-shell[data-sidebar] .ui-sidebar .ui-sidebar__hint {
+    justify-content: flex-start;
+    padding: 0 var(--cf-space-5);
+  }
+
+  /* 抽屉内徽标恢复完整胶囊 */
+  .ui-shell[data-sidebar] .ui-sidebar .ui-nav-item__badge {
+    position: static;
+    min-width: 18px;
+    width: auto;
+    height: 18px;
+    padding: 0 6px;
+    font-size: 11px;
+    line-height: 18px;
+    color: var(--cf-text-control);
+  }
+
+  /* 侧栏内的收起按钮在窄屏不渲染（抽屉由顶栏汉堡开关） */
+  .ui-sidebar__collapse {
+    display: none;
+  }
+
+  .ui-sidebar__scrim[data-open="true"] {
+    position: fixed;
+    inset: var(--cf-topbar-height) 0 0 0;
+    z-index: calc(var(--cf-z-sidebar) - 1);
+    display: block;
+    border: 0;
+    border-radius: 0;
+    background: var(--cf-bg-backdrop);
+    cursor: pointer;
+  }
+
+  .ui-topbar {
+    padding: 0 var(--cf-space-4);
+  }
+
+  .ui-sidebar-toggle {
+    display: inline-grid;
+  }
+
+  .ui-stats,
+  .cards {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  }
+
+  .editor-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* --- ≤720px：单列、表格转卡片、按钮全宽 --- */
+@media (max-width: 720px) {
+  .ui-content {
+    padding: 16px 12px 20px;
+    gap: var(--cf-space-4);
+  }
+
+  .ui-page-head {
+    align-items: stretch;
+    margin-bottom: var(--cf-space-4);
+  }
+
+  .ui-page-head h1 {
+    font-size: var(--cf-text-heading-6);
+    line-height: var(--cf-leading-subtitle);
+  }
+
+  .ui-page-head__actions .ui-btn {
+    flex: 1 1 auto;
+  }
+
+  .ui-topbar {
+    gap: var(--cf-space-2);
+  }
+
+  .ui-stats,
+  .cards {
+    gap: var(--cf-space-4);
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+
+  .toolbar {
+    gap: var(--cf-space-2);
+  }
+
+  .toolbar h2 {
+    flex: 1 1 100%;
+    font-size: var(--cf-text-heading-6);
+    line-height: var(--cf-leading-subtitle);
+  }
+
+  .ui-btn {
+    min-height: var(--cf-control-lg); /* 触屏目标 ≥44px */
+  }
+
+  .ui-btn--primary {
+    width: 100%;
+  }
+
+  .ui-segmented {
+    width: 100%;
+  }
+
+  .ui-filterbar .ui-field,
+  .ui-search {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .ui-filterbar__actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .ui-filterbar__actions .ui-btn {
+    flex: 1 1 0;
+  }
+
+  .ui-pagination__spacer {
+    display: none;
+  }
+
+  .ui-toast-region {
+    left: var(--cf-space-4);
+    right: var(--cf-space-4);
+    bottom: var(--cf-space-4);
+  }
+
+  .ui-toast {
+    max-width: none;
+  }
+
+  .ui-dialog {
+    width: calc(100vw - 24px);
+  }
+
+  .ui-dialog__actions .ui-btn {
+    flex: 1 1 0;
+  }
+
+  /* 表格转卡片：每行一张卡，td 用 data-label 提供字段名。
+     仅作用于显式标记了 .ui-table--stack 的表格；裸 table 走横向滚动兜底。 */
+  .ui-table--stack {
+    table-layout: fixed;
+  }
+
+  .ui-table--stack thead {
+    display: none;
+  }
+
+  .ui-table--stack,
+  .ui-table--stack tbody,
+  .ui-table--stack tr,
+  .ui-table--stack td {
+    display: block;
+    width: 100%;
+  }
+
+  .ui-table--stack tr {
+    padding: var(--cf-space-3) var(--cf-space-4);
+    border-bottom: 1px solid var(--cf-card-divider);
+  }
+
+  .ui-table--stack td {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: var(--cf-space-3);
+    height: auto;
+    padding: 4px 0;
+    border: 0;
+  }
+
+  .ui-table--stack td::before {
+    content: attr(data-label);
+    color: var(--cf-text-hint);
+    font-size: var(--cf-text-caption);
+    line-height: var(--cf-leading-caption);
+  }
+
+  .ui-table--stack td:first-child,
+  .ui-table--stack td:last-child {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .ui-table--stack .ui-table__primary,
+  .ui-table--stack .ui-table__sub {
+    max-width: 100%;
+  }
+
+  .ui-table--stack .ui-table__actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  /* 裸表格（业务模块直接写的 <table>）：允许横向滚动，不强行卡片化，
+     因为它们的 td 没有 data-label，卡片化会丢字段名。 */
+  .ui-main > section > table,
+  .ui-main > section > .ui-table-wrap > table {
+    min-width: 560px;
+  }
+
+  .ui-table-wrap {
+    overflow-x: auto;
+  }
+
+  .editor-preview {
+    max-height: none;
+    min-height: 40vh;
+  }
+
+  .ui-card,
+  .ui-stat,
+  .card {
+    padding: var(--cf-space-3) var(--cf-space-4);
+  }
+}

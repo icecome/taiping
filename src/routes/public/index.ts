@@ -15,7 +15,7 @@ import type { FeedItem } from "../../render/Feed";
 import { ListPage } from "../../render/ListPage";
 import type { ArchiveGroup } from "../../render/ListPage";
 import { buildSitemap, robots } from "../../render/Sitemap";
-import { getSite, notFoundHtml } from "../../render/shared";
+import { escapeHtml, getSite, layout, notFoundHtml } from "../../render/shared";
 import { injectAnalyticsTag, injectCommentsHtml } from "../../modules/console/embed";
 import { CommentService } from "../../modules/comments/service";
 import { isModuleEnabled } from "../../services/settings";
@@ -24,6 +24,7 @@ import { getCached, feedCacheKey } from "../../services/cache";
 import { PublishService } from "../../services/publish";
 import { PostService } from "../../services/posts";
 import { searchPosts } from "../../services/search";
+import { PageService } from "../../services/pages";
 import type { PostWithContent } from "../../services/posts";
 import type { Env, Post } from "../../types";
 
@@ -229,6 +230,26 @@ export async function handlePublic(request: Request, env: Env): Promise<Response
         pageSize,
         title: `标签：${tag}`,
         basePath: `/tags/${encodeURIComponent(tag)}`,
+      }),
+    );
+  }
+
+  // 特殊页面：/p/:slug，只返回已发布页；草稿与归档页一律 404。
+  const pageMatch: RegExpExecArray | null = /^\/p\/([^/]+)\/?$/.exec(path);
+  if (pageMatch !== null) {
+    const pageSlug: string = decodePathSegment(pageMatch[1]);
+    if (pageSlug.length === 0) {
+      return html(notFoundHtml(site), 404);
+    }
+    const found = await PageService.getBySlug(env, pageSlug);
+    if (found === null || found.status !== "published") {
+      return html(notFoundHtml(site), 404);
+    }
+    return html(
+      layout(site, {
+        title: `${found.title} - ${site.name}`,
+        description: found.summary.length > 0 ? found.summary : site.description,
+        body: `<article class="page"><h1>${escapeHtml(found.title)}</h1>${found.rendered_html}</article>`,
       }),
     );
   }

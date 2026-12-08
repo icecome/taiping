@@ -1,33 +1,21 @@
 /**
- * 管理端样式。
+ * 管理端基础样式（兜底层）。
  *
- * 组件一直使用 admin-shell / toolbar / cards 等类名但没有任何样式来源，
- * 这里是唯一的样式表，按界面层级组织：壳层 → 导航 → 工具栏 → 卡片与表格 → 状态。
+ * v2.1 起本文件已大幅瘦身：外观规则全部迁到 styles/ui.css，这里**只保留
+ * ui.css 无法覆盖或不适合覆盖的必要基础语义**：
+ *
+ * 1. `* { box-sizing: border-box }` —— 全局盒模型契约，必须先于一切组件样式生效；
+ * 2. `body { margin: 0 }` —— 浏览器默认 margin 重置（字体/底色由 ui.css 定义）；
+ * 3. `html/body/#root` 锁死 100% 高度且 overflow:hidden —— 保证全站只有 .ui-main 一层滚动，
+ *    避免 shell 100vh 与 body 内容高度叠加出第二条滚动条。
+ *
+ * 引入顺序（src/main.tsx）：tokens.css → admin.css → ui.css。
+ * ui.css 在最后，因此其规则天然胜出，无需提高特异性对抗本文件——
+ * 这正是 v1 时期 `.admin-header` / `.card` 等规则与本文件互相打架的根因，已消除。
+ *
+ * 旧变量（--fg/--bg/--muted/--line/--surface/--accent/--danger/--ok/--warn/--info）
+ * 仍由 tokens.css 提供别名，本文件不再重复定义，避免覆盖新令牌。
  */
-
-:root {
-  --fg: #1f2328;
-  --bg: #ffffff;
-  --muted: #656d76;
-  --line: #d0d7de;
-  --accent: #0969da;
-  --danger: #cf222e;
-  --ok: #1a7f37;
-  --surface: #f6f8fa;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --fg: #e6edf3;
-    --bg: #0d1117;
-    --muted: #8b949e;
-    --line: #30363d;
-    --accent: #58a6ff;
-    --danger: #f85149;
-    --ok: #3fb950;
-    --surface: #161b22;
-  }
-}
 
 * {
   box-sizing: border-box;
@@ -35,253 +23,18 @@
 
 body {
   margin: 0;
-  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: var(--fg);
-  background: var(--bg);
 }
 
-a {
-  color: var(--accent);
-  text-decoration: none;
+/* 关键：html / body / #root 必须锁死 100% 高度且禁止自身滚动。
+   .ui-shell 已是 height:100vh + overflow:hidden，若 #root 用 min-height:100vh，
+   两者高度叠加会让 body 也变成可滚容器 —— 结果页面右侧出现两条并排的竖向滚动条。
+   页面唯一滚动容器是 .ui-main。 */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
 }
 
-a:hover {
-  text-decoration: underline;
-}
-
-.admin-shell {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.admin-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
-
-.admin-header strong {
-  font-size: 16px;
-}
-
-.admin-header nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.admin-header nav a {
-  padding: 6px 12px;
-  border-radius: 6px;
-  color: var(--muted);
-}
-
-.admin-header nav a.active,
-.admin-header nav a:hover {
-  color: var(--fg);
-  background: var(--bg);
-  text-decoration: none;
-}
-
-.admin-header button {
-  margin-left: auto;
-}
-
-.admin-main {
-  flex: 1;
-  width: 100%;
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 20px;
-}
-
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.toolbar h2 {
-  margin: 0 auto 0 0;
-  font-size: 18px;
-}
-
-button {
-  font: inherit;
-  padding: 6px 14px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--fg);
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: var(--accent);
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-label {
-  display: block;
-  margin-bottom: 12px;
-  font-size: 14px;
-  color: var(--muted);
-}
-
-input,
-textarea {
-  display: block;
-  width: 100%;
-  margin-top: 4px;
-  padding: 8px 10px;
-  font: inherit;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-textarea {
-  min-height: 55vh;
-  resize: vertical;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 14px;
-}
-
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.card {
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-.card strong {
-  display: block;
-  font-size: 22px;
-}
-
-.card span {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-th,
-td {
-  padding: 8px 10px;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
-}
-
-th {
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.notice {
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--accent);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--muted);
-}
-
-.error {
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--danger);
-  border-radius: 6px;
-  color: var(--danger);
-}
-
-.empty {
-  padding: 40px 0;
-  text-align: center;
-  color: var(--muted);
-}
-
-.login {
-  max-width: 360px;
-  margin: 12vh auto 0;
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-}
-
-.login h1 {
-  margin: 0 0 4px;
-  font-size: 20px;
-}
-
-.login p {
-  margin: 0 0 20px;
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.login button {
-  width: 100%;
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
-@media (max-width: 720px) {
-  .admin-main {
-    padding: 14px;
-  }
-
-  table,
-  thead,
-  tbody,
-  th,
-  td,
-  tr {
-    display: block;
-  }
-
-  thead {
-    display: none;
-  }
-
-  tr {
-    padding: 10px 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  td {
-    border: none;
-    padding: 2px 0;
-  }
-
-  .admin-header button {
-    margin-left: 0;
-  }
+#root {
+  height: 100%;
 }

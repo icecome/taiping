@@ -21,6 +21,8 @@ import type { CreatePostInput, UpdatePostInput } from "../../services/posts";
 import { getSetting, getSettings, normalizeReviewMode, setSetting } from "../../services/settings";
 import { VersionService } from "../../services/versions";
 import { writeExportToR2, writeBackupToR2 } from "../../services/export";
+import { handleDashboard, isDashboardPath } from "./dashboard";
+import { handlePages, isPagesPath } from "./pages";
 import { CONFIG_KEYS } from "../../types";
 import type { Env, PostStatus } from "../../types";
 
@@ -142,6 +144,9 @@ async function handlePosts(request: Request, env: Env): Promise<Response> {
       status,
       page: Number.isInteger(page) && page > 0 ? page : 1,
       pageSize: Number.isInteger(pageSize) && pageSize > 0 ? pageSize : 50,
+      keyword: url.searchParams.get("q") ?? undefined,
+      tag: url.searchParams.get("tag") ?? undefined,
+      sort: url.searchParams.get("sort") === "updated" ? "updated" : undefined,
     });
     return json(result);
   }
@@ -318,14 +323,47 @@ async function handleComments(
   id: string,
 ): Promise<Response> {
   if (action.length === 0 && request.method === "GET") {
-    const rawStatus: string | null = new URL(request.url).searchParams.get("status");
+    const search: URLSearchParams = new URL(request.url).searchParams;
+    const rawStatus: string | null = search.get("status");
     const status: CommentStatus | undefined =
       rawStatus !== null && VALID_COMMENT_STATUSES.includes(rawStatus as CommentStatus)
         ? (rawStatus as CommentStatus)
         : undefined;
-    return json({
-      items: await CommentService.listAll(env, { status }),
+    const postId: string | undefined = search.get("postId") ?? undefined;
+    const keyword: string | undefined = search.get("q") ?? undefined;
+    const rawPage: number = Number(search.get("page") ?? "1");
+    const rawPageSize: number = Number(search.get("pageSize") ?? "20");
+    const page: number = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+    const pageSize: number = Number.isInteger(rawPageSize) && rawPageSize > 0 ? Math.min(rawPageSize, 100) : 20;
+    const options = { status, postId, keyword };
+    const [items, total] = await Promise.all([
+      CommentService.listAll(env, { ...options, limit: pageSize, offset: (page - 1) * pageSize }),
+      CommentService.count(env, options),
+    ]);
+    return json({ items, total, page, pageSize });
+  }
+  if (action === "reply" && id.length > 0 && request.method === "POST") {
+    // 管理员回复：以当前管理员身份写入一条 approved 留言，挂到目标留言下。
+    const body: Record<string, unknown> = await readJsonObject(request);
+    const content: string = typeof body.content === "string" ? body.content.trim() : "";
+    if (content.length === 0) {
+      return jsonError("content is required", 400, 40000);
+    }
+    const parent = await CommentService.listAll(env, {});
+    const target = parent.find((item): boolean => item.id === id);
+    if (target === undefined) {
+      throw new AppError("Comment not found", 404, "COMMENT_NOT_FOUND");
+    }
+    const created = await CommentService.create(env, {
+      postId: target.post_id,
+      authorName: typeof body.authorName === "string" && body.authorName.trim().length > 0
+        ? body.authorName.trim()
+        : "管理员",
+      authorEmail: "",
+      content,
+      parentId: id,
     });
+    return json(await CommentService.approve(env, created.id), 201);
   }
   if (action.length === 0 || id.length === 0) {
     return jsonError("Unknown comment action", 404, 40400);
@@ -343,10 +381,11 @@ async function handleComments(
  * 处理统计概览。
  *
  * @param env Worker 环境绑定。
+ * @param rangeDays 统计窗口天数。
  * @returns Response。
  */
-async function handleAnalytics(env: Env): Promise<Response> {
-  return json(await AnalyticsService.aggregate(env));
+async function handleAnalytics(env: Env, rangeDays: number): Promise<Response> {
+  return json(await AnalyticsService.aggregate(env, rangeDays));
 }
 
 /**
@@ -509,6 +548,12 @@ export async function handleAdmin(request: Request, env: Env): Promise<Response 
   }
 
   try {
+    if (isPagesPath(path)) {
+      return await handlePages(request, env);
+    }
+    if (isDashboardPath(path)) {
+      return await handleDashboard(request, env);
+    }
     if (path === "/api/admin/posts") {
       return await handlePosts(request, env);
     }
@@ -532,14 +577,16 @@ export async function handleAdmin(request: Request, env: Env): Promise<Response 
       }
       const action: string = match[1] ?? "";
       const commentId: string = match[2] ?? "";
-      const hasAction: boolean = ["approve", "hide", "delete"].includes(action);
+      const hasAction: boolean = ["approve", "hide", "delete", "reply"].includes(action);
       if (hasAction && commentId.length === 0) {
         return jsonError("Comment id is required", 400, 40000);
       }
       return await handleComments(request, env, hasAction ? action : "", hasAction ? commentId : "");
     }
     if (path === "/api/admin/analytics" && request.method === "GET") {
-      return await handleAnalytics(env);
+      const rawDays: number = Number(url.searchParams.get("days") ?? "30");
+      const rangeDays: number = Number.isInteger(rawDays) && rawDays > 0 && rawDays <= 365 ? rawDays : 30;
+      return await handleAnalytics(env, rangeDays);
     }
     if (path === "/api/admin/export" && request.method === "POST") {
       // scripts/export.ts 与 scripts/backup.ts 的指南都依赖该端点，此前只在文档中存在。

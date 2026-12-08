@@ -1,0 +1,66 @@
+# 本地验收配置：以 wrangler.toml 为底，只覆盖本地跑测试服务器所需的最小差异。
+# 用法：node node_modules/wrangler/bin/wrangler.js dev -c wrangler.local.toml
+#
+# 与正式配置的差异：
+#   1. d1 增加 migrations_dir，让 `wrangler d1 migrations apply --local` 找到迁移文件；
+#   2. assets.directory 指向仓库外的临时目录（wrangler 4 在 directory 位于项目内时
+#      不会把 index.html 映射到 "/"，会与 Worker 的 / 路由冲突，本地首页会变成管理端）；
+#   3. [dev] 固定端口与 http 协议，便于用固定地址做验收脚本；
+#   4. 所有绑定 id 为占位值，--local 模式下不会联网。
+# wrangler.toml 保持原样，部署配置不受影响。
+
+name = "cf-blog"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "C:/Users/bing/AppData/Local/Temp/cfblog-assets"
+binding = "ASSETS"
+# /admin 及其子路径必须先进 Worker，否则会被 assets 直接接管而 404。
+# /api/* 同理，鉴权在 Worker 内完成。
+run_worker_first = ["/api/*", "/admin", "/admin/*"]
+# 不把 assets 的 index.html 映射到 "/"：否则本地与线上首页都会被管理端 SPA 顶掉，
+# Worker 的 SSR 首页永远拿不到请求。
+html_handling = "none"
+not_found_handling = "none"
+
+[vars]
+SITE_NAME = "CF Blog"
+SITE_DESCRIPTION = "A blog powered by Cloudflare Workers and D1."
+SITE_ORIGIN = "http://127.0.0.1:8787"
+ENVIRONMENT = "development"
+DEFAULT_PROVIDER = "github"
+POSTS_PER_PAGE = "10"
+COMMENTS_ENABLED = "true"
+ANALYTICS_ENABLED = "true"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cf-blog"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "src/db/migrations"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "00000000000000000000000000000000"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "cf-blog"
+
+[[queues.producers]]
+binding = "PUBLISH_QUEUE"
+queue = "cf-blog-publish"
+
+[[queues.consumers]]
+queue = "cf-blog-publish"
+max_batch_size = 10
+
+[observability]
+enabled = true
+
+[dev]
+port = 8787
+ip = "127.0.0.1"
+local_protocol = "http"

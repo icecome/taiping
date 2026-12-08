@@ -7,3 +7,11 @@ coverage/
 *.dev.vars
 .env
 .env.*
+.workbuddy/
+.history/
+
+# 预览工具的临时产物：每次渲染生成 pv*-<Unix 时间戳>.html（内容 = 对应源文件副本），
+# 以及 localStorage 镜像 .workbuddy/。它们由工具管理，不应进仓库，
+# 否则会与源文件各自演化，造成「源文件 / 副本 A / 副本 B」三方不一致。
+admin/design/pv*.html
+admin/design/.workbuddy/

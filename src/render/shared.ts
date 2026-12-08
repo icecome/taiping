@@ -8,6 +8,7 @@
 
 import { getSetting } from "../services/settings";
 import { CONFIG_KEYS } from "../types";
+import { PageService } from "../services/pages";
 import type { Env } from "../types";
 
 /** 渲染层使用的站点视图模型。 */
@@ -18,6 +19,8 @@ export interface Site {
   name: string;
   /** 站点描述。 */
   description: string;
+  /** 导航项；由 getSite 一并读出，页面骨架统一渲染。 */
+  nav: ReadonlyArray<{ label: string; target: string; is_external: number }>;
 }
 
 /** 共享页面骨架的内联样式。 */
@@ -114,7 +117,14 @@ export async function getSite(env: Env): Promise<Site> {
   const origin: string = await getSetting<string>(env, CONFIG_KEYS.SITE_ORIGIN, env.SITE_ORIGIN);
   const name: string = await getSetting<string>(env, CONFIG_KEYS.SITE_NAME, env.SITE_NAME);
   const description: string = await getSetting<string>(env, CONFIG_KEYS.SITE_DESCRIPTION, env.SITE_DESCRIPTION);
-  return { origin: normalizeOrigin(origin), name, description };
+  // 导航读取失败（如迁移尚未执行）不应让整站 500，降级为空导航。
+  let nav: ReadonlyArray<{ label: string; target: string; is_external: number }> = [];
+  try {
+    nav = await PageService.navigation(env);
+  } catch {
+    nav = [];
+  }
+  return { origin: normalizeOrigin(origin), name, description, nav };
 }
 
 /**
@@ -154,8 +164,18 @@ export function cdata(value: string): string {
  * @param options 页面选项，包含标题、描述与正文 HTML。
  * @returns 完整 HTML 文档字符串。
  */
-export function layout(site: Site, options: { title: string; description?: string; body: string }): string {
+export function layout(site: Site, options: {
+  title: string;
+  description?: string;
+  body: string;
+}): string {
   const description: string = options.description ?? site.description;
+  const navLinks: string = (site.nav ?? [])
+    .map((item): string => {
+      const attrs: string = item.is_external === 1 ? ' target="_blank" rel="noopener noreferrer"' : "";
+      return `<a href="${escapeHtml(item.target)}"${attrs}>${escapeHtml(item.label)}</a>`;
+    })
+    .join("");
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -168,7 +188,7 @@ export function layout(site: Site, options: { title: string; description?: strin
 <style>${LAYOUT_STYLE}</style>
 </head>
 <body>
-<header class="site-header"><a href="/">${escapeHtml(site.name)}</a></header>
+<header class="site-header"><a href="/">${escapeHtml(site.name)}</a>${navLinks}</header>
 <main>${options.body}</main>
 <footer class="site-footer">${escapeHtml(site.description)} · <a href="/archives">归档</a> · <a href="/rss">RSS</a></footer>
 </body>
