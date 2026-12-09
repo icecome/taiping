@@ -63,6 +63,8 @@
      焦点必须配合实色：有边框控件 → border-color 转 --cf-color-primary；
      无边框元素 → 再加 box-shadow: inset 0 0 0 2px var(--cf-color-primary)。 */
   --cf-color-primary-outline: rgba(51, 102, 255, 0.32);
+  /* 焦点实色环：半透明 outline 单独不达标时的实色承担层（浅色 = 主色） */
+  --cf-focus-ring-solid: var(--cf-color-primary);
 
   /* --- success（文字用修正值 #00875a，Eva 的 #00d68f 白底仅 1.91:1） --- */
   --cf-color-success: #00d68f;
@@ -70,6 +72,7 @@
   --cf-color-success-text: #00875a;
   --cf-color-success-tint: rgba(0, 214, 143, 0.08);
   --cf-color-success-tint-strong: #e6f3ee;
+  --cf-color-success-outline: rgba(0, 214, 143, 0.28);
 
   /* --- info（Eva 的 info-600 #006fd6 白底 4.95:1，可直接作文字） --- */
   --cf-color-info: #0095ff;
@@ -77,6 +80,7 @@
   --cf-color-info-text: #006fd6;
   --cf-color-info-tint: rgba(0, 149, 255, 0.08);
   --cf-color-info-tint-strong: #e5f4ff;
+  --cf-color-info-outline: rgba(0, 149, 255, 0.24);
 
   /* --- warning（文字用修正值 #a35f00，Eva 的 #ffaa00 白底仅 1.91:1） --- */
   --cf-color-warning: #ffaa00;
@@ -84,6 +88,7 @@
   --cf-color-warning-text: #a35f00;
   --cf-color-warning-tint: rgba(255, 170, 0, 0.12);
   --cf-color-warning-tint-strong: #fff3d6;
+  --cf-color-warning-outline: rgba(255, 170, 0, 0.32);
 
   /* --- danger（文字用修正值 #d6294f，Eva 的 #ff3d71 白底仅 3.41:1） --- */
   --cf-color-danger: #ff3d71;
@@ -126,10 +131,38 @@
   --cf-card-divider: #edf1f7;
   --cf-card-padding: 16px 24px;
 
-  /* --- 浮层 --- */
+  /* --- 浮层与阴影层级（多层阴影：统一光源、近锐远淡、升高变淡） --- */
   --cf-popover-bg: #ffffff;
-  --cf-shadow: 0 8px 16px 0 rgba(44, 51, 73, 0.1);
-  --cf-shadow-modal: 0 12px 32px 0 rgba(44, 51, 73, 0.18);
+  /* 阴影基色：带蓝紫相暗色（呼应 basic-700 #2e3a59），不用纯黑，避免叠底发灰 */
+  --cf-shadow-rgb: 44, 51, 73;
+  /* level0 平面：静态卡片/表格/登录框/按钮常态 —— Eva 显式 card-shadow:none */
+  --cf-elev-0: none;
+  /* level1 微抬：可点组件 hover / 焦点伴随 */
+  --cf-elev-1:
+    0 1px 2px rgba(var(--cf-shadow-rgb), 0.10),
+    0 2px 4px rgba(var(--cf-shadow-rgb), 0.06);
+  /* level2 浮层：toast、移动抽屉（原 --cf-shadow 语义） */
+  --cf-elev-2:
+    0 1px 2px rgba(var(--cf-shadow-rgb), 0.12),
+    0 2px 4px rgba(var(--cf-shadow-rgb), 0.10),
+    0 4px 8px rgba(var(--cf-shadow-rgb), 0.08),
+    0 8px 16px rgba(var(--cf-shadow-rgb), 0.06);
+  /* level3 弹层：dialog / popover（原 --cf-shadow-modal 语义） */
+  --cf-elev-3:
+    0 2px 4px rgba(var(--cf-shadow-rgb), 0.14),
+    0 4px 8px rgba(var(--cf-shadow-rgb), 0.12),
+    0 8px 16px rgba(var(--cf-shadow-rgb), 0.10),
+    0 12px 24px rgba(var(--cf-shadow-rgb), 0.08),
+    0 16px 32px rgba(var(--cf-shadow-rgb), 0.06);
+  /* level4 拖拽：最高层 */
+  --cf-elev-4:
+    0 4px 8px rgba(var(--cf-shadow-rgb), 0.16),
+    0 8px 16px rgba(var(--cf-shadow-rgb), 0.14),
+    0 16px 32px rgba(var(--cf-shadow-rgb), 0.12),
+    0 24px 48px rgba(var(--cf-shadow-rgb), 0.08);
+  /* 消费方兼容：原变量指向新层级，现有类零改动升级 */
+  --cf-shadow: var(--cf-elev-2);
+  --cf-shadow-modal: var(--cf-elev-3);
 
   /* --- chart --- */
   --cf-chart-1: #3366ff;
@@ -154,6 +187,8 @@
   --cf-color-primary-text: #598bff;
   --cf-color-primary-tint: rgba(51, 102, 255, 0.16);
   --cf-color-primary-outline: rgba(89, 139, 255, 0.45);
+  /* 深色实色焦点环：半透明环叠深底仅 2.30:1，需实色 #6999ff 承担可辨性 */
+  --cf-focus-ring-solid: #6999ff;
 
   /* 深底上 #00d68f 本身 8.02:1，无需改深 */
   --cf-color-success: #00d68f;
@@ -161,18 +196,21 @@
   --cf-color-success-text: #00d68f;
   --cf-color-success-tint: rgba(0, 214, 143, 0.16);
   --cf-color-success-tint-strong: rgba(0, 214, 143, 0.16);
+  --cf-color-success-outline: rgba(0, 214, 143, 0.32);
 
   --cf-color-info: #0095ff;
   --cf-color-info-strong: #0095ff;
   --cf-color-info-text: #0095ff;
   --cf-color-info-tint: rgba(0, 149, 255, 0.16);
   --cf-color-info-tint-strong: rgba(0, 149, 255, 0.16);
+  --cf-color-info-outline: rgba(0, 149, 255, 0.32);
 
   --cf-color-warning: #ffaa00;
   --cf-color-warning-strong: #ffaa00;
   --cf-color-warning-text: #ffaa00;
   --cf-color-warning-tint: rgba(255, 170, 0, 0.16);
   --cf-color-warning-tint-strong: rgba(255, 170, 0, 0.16);
+  --cf-color-warning-outline: rgba(255, 170, 0, 0.32);
 
   --cf-color-danger: #ff3d71;
   --cf-color-danger-hover: #db2c66;
@@ -208,8 +246,30 @@
   --cf-card-divider: #2e3a59;
 
   --cf-popover-bg: #192038;
-  --cf-shadow: 0 8px 16px 0 rgba(0, 0, 0, 0.45);
-  --cf-shadow-modal: 0 16px 40px 0 rgba(0, 0, 0, 0.6);
+  /* 深色阴影基色：深蓝黑（呼应 basic-1100 #101426），不用纯黑 */
+  --cf-shadow-rgb: 8, 11, 26;
+  --cf-elev-0: none;
+  --cf-elev-1:
+    0 1px 2px rgba(var(--cf-shadow-rgb), 0.28),
+    0 2px 4px rgba(var(--cf-shadow-rgb), 0.20);
+  --cf-elev-2:
+    0 1px 2px rgba(var(--cf-shadow-rgb), 0.36),
+    0 2px 4px rgba(var(--cf-shadow-rgb), 0.32),
+    0 4px 8px rgba(var(--cf-shadow-rgb), 0.28),
+    0 8px 16px rgba(var(--cf-shadow-rgb), 0.20);
+  --cf-elev-3:
+    0 2px 4px rgba(var(--cf-shadow-rgb), 0.44),
+    0 4px 8px rgba(var(--cf-shadow-rgb), 0.40),
+    0 8px 16px rgba(var(--cf-shadow-rgb), 0.36),
+    0 12px 24px rgba(var(--cf-shadow-rgb), 0.30),
+    0 16px 32px rgba(var(--cf-shadow-rgb), 0.24);
+  --cf-elev-4:
+    0 4px 8px rgba(var(--cf-shadow-rgb), 0.48),
+    0 8px 16px rgba(var(--cf-shadow-rgb), 0.44),
+    0 16px 32px rgba(var(--cf-shadow-rgb), 0.40),
+    0 24px 48px rgba(var(--cf-shadow-rgb), 0.32);
+  --cf-shadow: var(--cf-elev-2);
+  --cf-shadow-modal: var(--cf-elev-3);
 
   --cf-chart-1: #598bff;
   --cf-chart-2: #00d68f;
@@ -230,20 +290,24 @@
     --cf-color-primary-text: #598bff;
     --cf-color-primary-tint: rgba(51, 102, 255, 0.16);
     --cf-color-primary-outline: rgba(89, 139, 255, 0.45);
+    --cf-focus-ring-solid: #6999ff;
 
     --cf-color-success-text: #00d68f;
     --cf-color-success-tint: rgba(0, 214, 143, 0.16);
     --cf-color-success-tint-strong: rgba(0, 214, 143, 0.16);
+    --cf-color-success-outline: rgba(0, 214, 143, 0.32);
 
     --cf-color-info-strong: #0095ff;
     --cf-color-info-text: #0095ff;
     --cf-color-info-tint: rgba(0, 149, 255, 0.16);
     --cf-color-info-tint-strong: rgba(0, 149, 255, 0.16);
+    --cf-color-info-outline: rgba(0, 149, 255, 0.32);
 
     --cf-color-warning-strong: #ffaa00;
     --cf-color-warning-text: #ffaa00;
     --cf-color-warning-tint: rgba(255, 170, 0, 0.16);
     --cf-color-warning-tint-strong: rgba(255, 170, 0, 0.16);
+    --cf-color-warning-outline: rgba(255, 170, 0, 0.32);
 
     --cf-color-danger-text: #ff3d71;
     --cf-color-danger-tint: rgba(255, 61, 113, 0.16);
@@ -275,8 +339,30 @@
     --cf-card-divider: #2e3a59;
 
     --cf-popover-bg: #192038;
-    --cf-shadow: 0 8px 16px 0 rgba(0, 0, 0, 0.45);
-    --cf-shadow-modal: 0 16px 40px 0 rgba(0, 0, 0, 0.6);
+    /* 无显式主题时，阴影层级与 data-theme="dark" 保持一致（两条路径同值） */
+    --cf-shadow-rgb: 8, 11, 26;
+    --cf-elev-0: none;
+    --cf-elev-1:
+      0 1px 2px rgba(var(--cf-shadow-rgb), 0.28),
+      0 2px 4px rgba(var(--cf-shadow-rgb), 0.20);
+    --cf-elev-2:
+      0 1px 2px rgba(var(--cf-shadow-rgb), 0.36),
+      0 2px 4px rgba(var(--cf-shadow-rgb), 0.32),
+      0 4px 8px rgba(var(--cf-shadow-rgb), 0.28),
+      0 8px 16px rgba(var(--cf-shadow-rgb), 0.20);
+    --cf-elev-3:
+      0 2px 4px rgba(var(--cf-shadow-rgb), 0.44),
+      0 4px 8px rgba(var(--cf-shadow-rgb), 0.40),
+      0 8px 16px rgba(var(--cf-shadow-rgb), 0.36),
+      0 12px 24px rgba(var(--cf-shadow-rgb), 0.30),
+      0 16px 32px rgba(var(--cf-shadow-rgb), 0.24);
+    --cf-elev-4:
+      0 4px 8px rgba(var(--cf-shadow-rgb), 0.48),
+      0 8px 16px rgba(var(--cf-shadow-rgb), 0.44),
+      0 16px 32px rgba(var(--cf-shadow-rgb), 0.40),
+      0 24px 48px rgba(var(--cf-shadow-rgb), 0.32);
+    --cf-shadow: var(--cf-elev-2);
+    --cf-shadow-modal: var(--cf-elev-3);
 
     --cf-chart-1: #598bff;
     --cf-chart-2: #00d68f;

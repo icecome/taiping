@@ -99,12 +99,12 @@ h3 {
 /* 深色主题一律用实色环：半透明环叠深底仅 2.30:1。
    #6999ff 对 #151a30 = 6.22:1、对卡片 #222b45 = 5.07:1、对浮层 #192038 = 5.82:1。 */
 :root[data-theme="dark"] :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline-color: #6999ff;
+  outline-color: var(--cf-focus-ring-solid);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline-color: #6999ff;
+    outline-color: var(--cf-focus-ring-solid);
   }
 }
 
@@ -173,6 +173,13 @@ h3 {
 @media (prefers-reduced-motion: reduce) {
   .ui-shell {
     transition: none;
+  }
+
+  /* spinner 与骨架流光用硬编码时长，不走 --cf-duration-* 令牌，
+     减少动效偏好下必须显式停掉，否则仍持续旋转/流光 */
+  .ui-btn__spinner,
+  .ui-skeleton {
+    animation: none;
   }
 }
 
@@ -985,13 +992,19 @@ h3 {
   color: var(--cf-text-basic);
   text-decoration: none;
   transition: border-color var(--cf-duration-fast) var(--cf-ease-standard),
-    background var(--cf-duration-fast) var(--cf-ease-standard);
+    background var(--cf-duration-fast) var(--cf-ease-standard),
+    box-shadow var(--cf-duration-fast) var(--cf-ease-standard);
 }
 
 .ui-quick-card:hover {
   border-color: var(--cf-color-primary);
   background: var(--cf-bg-hover);
+  box-shadow: var(--cf-elev-1);
   text-decoration: none;
+}
+
+.ui-quick-card:active {
+  box-shadow: var(--cf-elev-0);
 }
 
 .ui-quick-card__icon {
@@ -1053,6 +1066,25 @@ h3 {
   flex-direction: column;
   gap: var(--cf-space-6);
   min-width: 0;
+}
+
+/* ==========================================================================
+   3.5 阴影层级工具类
+   --------------------------------------------------------------------------
+   层级语义见 tokens.css --cf-elev-0..4：统一光源、近锐远淡、升高变淡。
+   level0 保持 none（静态卡片永不投影），只对交互抬起态与浮层赋阴影。
+   阴影过渡复用全局时长与缓动；prefers-reduced-motion 下时长已被压到 1ms。
+   ========================================================================== */
+.ui-elev-0 { box-shadow: var(--cf-elev-0); }
+.ui-elev-1 { box-shadow: var(--cf-elev-1); }
+.ui-elev-2 { box-shadow: var(--cf-elev-2); }
+.ui-elev-3 { box-shadow: var(--cf-elev-3); }
+.ui-elev-4 { box-shadow: var(--cf-elev-4); }
+
+/* 拖拽态：最高层级 */
+.ui-elev--dragging {
+  box-shadow: var(--cf-elev-4);
+  cursor: grabbing;
 }
 
 /* ==========================================================================
@@ -1700,7 +1732,8 @@ h3 {
   box-shadow: none;
   color: inherit;
   text-decoration: none;
-  transition: border-color var(--cf-duration-fast) var(--cf-ease-standard);
+  transition: border-color var(--cf-duration-fast) var(--cf-ease-standard),
+    box-shadow var(--cf-duration-fast) var(--cf-ease-standard);
 }
 
 a.ui-stat,
@@ -1713,7 +1746,14 @@ a.ui-stat:hover,
 button.ui-stat:hover,
 .ui-stat[role="button"]:hover {
   border-color: var(--cf-border-control);
+  box-shadow: var(--cf-elev-1);
   text-decoration: none;
+}
+
+a.ui-stat:active,
+button.ui-stat:active,
+.ui-stat[role="button"]:active {
+  box-shadow: var(--cf-elev-0);
 }
 
 .ui-stat__label {
@@ -2087,17 +2127,17 @@ button.ui-stat:hover,
 
 /* 边框弱化：纯语义色边框在浅底上抢眼，用 24–32% 透明度即可区分语气而不压过内容 */
 .ui-banner--info {
-  border-color: rgba(0, 149, 255, 0.24);
+  border-color: var(--cf-color-info-outline);
   background: var(--cf-color-info-tint-strong);
 }
 
 .ui-banner--ok {
-  border-color: rgba(0, 214, 143, 0.28);
+  border-color: var(--cf-color-success-outline);
   background: var(--cf-color-success-tint-strong);
 }
 
 .ui-banner--warn {
-  border-color: rgba(255, 170, 0, 0.32);
+  border-color: var(--cf-color-warning-outline);
   background: var(--cf-color-warning-tint-strong);
 }
 
@@ -2144,7 +2184,7 @@ button.ui-stat:hover,
 /* info 的蓝 #0095ff 与主色 #3366ff 同色系，左侧蓝带最容易被读成「这项被选中」，
    因此 info toast 不用竖条：靠全边框区分即可（ok/danger 色相离得远，保留语义竖条）。 */
 .ui-toast--info {
-  border: 1px solid rgba(0, 149, 255, 0.24);
+  border: 1px solid var(--cf-color-info-outline);
 }
 
 .ui-toast__close {
@@ -2402,8 +2442,8 @@ button.ui-stat:hover,
    侧栏选中的是无边框独立色带（带）。宽度 3px / 4px 仅为冗余，不承担可辨性。 */
 .notice {
   margin: 0 0 var(--cf-space-4);
-  padding: 10px 16px;
-  border: 1px solid rgba(0, 149, 255, 0.24);
+  padding: var(--cf-space-3) var(--cf-space-4);
+  border: 1px solid var(--cf-color-info-outline);
   border-left: 3px solid var(--cf-color-info);
   border-radius: var(--cf-radius);
   background: var(--cf-color-info-tint-strong);
@@ -2453,19 +2493,26 @@ button.ui-stat:hover,
 /* 可点击的指标卡（仪表盘 role="button"） */
 .card[role="button"] {
   cursor: pointer;
-  transition: border-color var(--cf-duration-fast) var(--cf-ease-standard);
+  transition: border-color var(--cf-duration-fast) var(--cf-ease-standard),
+    box-shadow var(--cf-duration-fast) var(--cf-ease-standard);
 }
 
 .card[role="button"]:hover {
   border-color: var(--cf-border-control);
+  box-shadow: var(--cf-elev-1);
+}
+
+.card[role="button"]:active {
+  box-shadow: var(--cf-elev-0);
 }
 
 /* 整卡可点：边框是装饰性的 #e4e9f2，「边框转色」在聚焦态辨识度不够，
-   必须按第二类补 2px 实色内环（#3366ff = 4.68:1），否则键盘用户看不见焦点。 */
+   必须按第二类补 2px 实色内环（#3366ff = 4.68:1），否则键盘用户看不见焦点。
+   焦点内环与 hover 抬升层级合并进同一 box-shadow，两者不互相覆盖。 */
 .card[role="button"]:focus-visible {
   outline: 3px solid var(--cf-color-primary-outline);
   outline-offset: 1px;
-  box-shadow: inset 0 0 0 2px var(--cf-color-primary);
+  box-shadow: inset 0 0 0 2px var(--cf-color-primary), var(--cf-elev-1);
 }
 
 /* --- .chart：纯 CSS 水平条形图（统计页 PV 趋势用） --- */
