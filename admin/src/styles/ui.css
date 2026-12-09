@@ -1400,17 +1400,22 @@ h3 {
   align-items: center;
   gap: var(--cf-space-2);
   min-height: var(--cf-control-md);
+  margin-right: var(--cf-space-5); /* 同行多个开关时留出间距，避免标签贴在一起 */
   color: var(--cf-text-basic);
   font-size: var(--cf-text-paragraph);
+  vertical-align: middle;
   cursor: pointer;
 }
 
 .ui-switch input {
   appearance: none;
+  display: block; /* inline 基线会让 ::after 滑块相对轨道偏移，圆心看起来不居中 */
   width: 36px;
   height: 20px;
   margin: 0;
+  padding: 0;
   flex: none;
+  border: 0;
   border-radius: var(--cf-radius-full);
   background: var(--cf-border-basic-5);
   position: relative;
@@ -1426,7 +1431,7 @@ h3 {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--cf-basic-100);
   transition: transform var(--cf-duration-fast) var(--cf-ease-out);
 }
 
@@ -1705,6 +1710,13 @@ h3 {
 
 .ui-card__body {
   padding: var(--cf-card-padding);
+}
+
+/* 卡内分组分隔线：把「配置」与「操作入口」分成两段，避免按钮黏在上一段字段上 */
+.ui-card__divider {
+  height: 1px;
+  margin: var(--cf-space-4) 0;
+  background: var(--cf-card-divider);
 }
 
 /* 指标网格 */
@@ -2800,6 +2812,28 @@ td code {
   box-shadow: inset 0 0 0 2px var(--cf-text-control);
 }
 
+/* --- 编辑器工具栏（Article/Page 编辑器共用） ---
+   Editor.tsx 用 .ui-toolbar；此前 CSS 只有 .toolbar，导致工具栏退回裸 flex、
+   按钮被全局 button 样式撑开，全部挤成一行。这里给出与 .toolbar 同语义的样式。 */
+.ui-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cf-space-2);
+  margin-bottom: var(--cf-space-4);
+  padding: var(--cf-space-2);
+  border: 1px solid var(--cf-card-border);
+  border-radius: var(--cf-radius);
+  background: var(--cf-bg-basic-2);
+}
+
+/* 文件上传标签伪装成按钮：与 ui-btn--sm 同高，视觉一致且可点击 */
+.ui-toolbar label.ui-btn {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
 /* --- 编辑器分栏（Editor.tsx 使用的 .editor-split / .editor-preview） --- */
 .editor-split {
   display: grid;
@@ -2808,7 +2842,23 @@ td code {
   align-items: start;
 }
 
+.editor-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cf-space-2);
+  min-width: 0;
+}
+
+.editor-textarea {
+  /* 等宽 + 固定最小高度：正文区是编辑器主区，不能被默认 rows 拉成细条 */
+  width: 100%;
+  min-height: 480px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
 .editor-preview {
+  min-height: 480px;
   max-height: 60vh;
   padding: var(--cf-space-3) var(--cf-space-4);
   border: 1px solid var(--cf-card-border);
@@ -3161,7 +3211,11 @@ td code {
 
   .editor-preview {
     max-height: none;
-    min-height: 40vh;
+    min-height: 320px;
+  }
+
+  .editor-textarea {
+    min-height: 320px;
   }
 
   .ui-card,

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { errorText, pagesApi } from "../../api";
 import { ErrorAlert, Field } from "../../ui/components";
+import { previewHtml } from "../../ui/markdown-preview";
 import { toast } from "../../ui/toast";
 import type { PageRecord } from "../../types";
 
@@ -24,6 +25,7 @@ export function PageEditor(props: PageEditorProps): JSX.Element {
   const [allowComments, setAllowComments] = useState<boolean>(false);
   const [loadedSlug, setLoadedSlug] = useState<string>("");
   const [error, setError] = useState<string>("");
+  const [showPreview, setShowPreview] = useState<boolean>(true);
 
   useEffect((): void => {
     if (props.pageId.length === 0) {
@@ -109,6 +111,9 @@ export function PageEditor(props: PageEditorProps): JSX.Element {
             </a>
           ) : null}
           <button type="button" className="ui-btn" onClick={(): void => { void save(); }}>保存</button>
+          <button type="button" className="ui-btn" onClick={(): void => setShowPreview(!showPreview)}>
+            {showPreview ? "隐藏实时预览" : "显示实时预览"}
+          </button>
           <button
             type="button"
             className="ui-btn ui-btn--primary"
@@ -119,40 +124,63 @@ export function PageEditor(props: PageEditorProps): JSX.Element {
         </div>
       </div>
       <ErrorAlert message={error} />
+
       <div className="ui-card">
+        <div className="ui-card__header"><h2>页面信息</h2></div>
         <div className="ui-card__body">
-          <Field label="标题" htmlFor="page-title">
-            <input id="page-title" className="ui-input" value={title} onChange={(e): void => setTitle(e.target.value)} />
-          </Field>
-          <Field label="slug" htmlFor="page-slug" hint="留空则按标题生成；发布后改动会使旧链接失效">
-            <input
-              id="page-slug"
-              className="ui-input mono"
-              value={slug}
-              placeholder="如 about"
-              onChange={(e): void => setSlug(e.target.value)}
-            />
-          </Field>
+          <div className="ui-grid">
+            <Field label="标题" htmlFor="page-title">
+              <input id="page-title" className="ui-input" value={title} onChange={(e): void => setTitle(e.target.value)} />
+            </Field>
+            <Field label="slug" htmlFor="page-slug" hint="留空则按标题生成；发布后改动会使旧链接失效">
+              <input
+                id="page-slug"
+                className="ui-input mono"
+                value={slug}
+                placeholder="如 about"
+                onChange={(e): void => setSlug(e.target.value)}
+              />
+            </Field>
+          </div>
           <Field label="摘要" htmlFor="page-summary">
             <input id="page-summary" className="ui-input" value={summary} onChange={(e): void => setSummary(e.target.value)} />
           </Field>
-          <label className="ui-switch">
-            <input type="checkbox" checked={showInNav} onChange={(e): void => setShowInNav(e.target.checked)} />
-            显示在站点导航
-          </label>
-          <label className="ui-switch">
-            <input type="checkbox" checked={allowComments} onChange={(e): void => setAllowComments(e.target.checked)} />
-            允许评论
-          </label>
-          <Field label="Markdown 正文" htmlFor="page-content">
-            <textarea
-              id="page-content"
-              className="ui-textarea mono"
-              value={contentMd}
-              rows={20}
-              onChange={(e): void => setContentMd(e.target.value)}
-            />
-          </Field>
+          <div className="ui-ops-row">
+            <label className="ui-switch">
+              <input type="checkbox" checked={showInNav} onChange={(e): void => setShowInNav(e.target.checked)} />
+              显示在站点导航
+            </label>
+            <label className="ui-switch">
+              <input type="checkbox" checked={allowComments} onChange={(e): void => setAllowComments(e.target.checked)} />
+              允许评论
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div className="ui-card">
+        <div className="ui-card__header">
+          <h2>Markdown 正文</h2>
+          <span className="ui-field__hint">关于、友链、隐私政策这类固定页内容</span>
+        </div>
+        <div className="ui-card__body">
+          <div className="editor-split">
+            <div className="editor-pane">
+              <label className="ui-field__hint" htmlFor="page-content">编辑</label>
+              <textarea
+                id="page-content"
+                className="ui-textarea mono editor-textarea"
+                value={contentMd}
+                onChange={(e): void => setContentMd(e.target.value)}
+              />
+            </div>
+            {showPreview && (
+              <div className="editor-preview">
+                <h3>实时预览</h3>
+                <div dangerouslySetInnerHTML={{ __html: previewHtml(contentMd) }} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </section>

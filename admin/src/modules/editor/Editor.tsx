@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { editorApi, errorText, jobsApi, mediaApi, postsApi } from "../../api";
-import { Banner, ConfirmDialog, ErrorAlert } from "../../ui/components";
+import { Banner, ConfirmDialog, ErrorAlert, Field } from "../../ui/components";
+import { previewHtml } from "../../ui/markdown-preview";
 import { toast } from "../../ui/toast";
 import type { PostVersion, PostWithContent } from "../../types";
 
@@ -26,45 +27,6 @@ function readTags(frontmatterJson: string): string[] {
   } catch {
     return [];
   }
-}
-
-/**
- * 用纯文本渲染 Markdown 预览。
- *
- * 后端已有 rendered_html，但实时预览需要在本地即时反馈；
- * 这里只做轻量转换（标题、粗体、行内代码、链接、列表），
- * 最终渲染仍以服务端 renderMarkdown 为准。
- *
- * @param md Markdown 原文。
- * @returns HTML 字符串（已做最小转义）。
- */
-function previewHtml(md: string): string {
-  const escaped: string = md
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-  return escaped
-    .split(/\n{2,}/)
-    .map((block: string): string => {
-      const heading = /^(#{1,6})\s+(.*)$/.exec(block.trim());
-      if (heading !== null) {
-        const level: number = heading[1].length;
-        return `<h${level}>${heading[2]}</h${level}>`;
-      }
-      if (/^[-\d]/.test(block.trim())) {
-        const items: string[] = block
-          .split("\n")
-          .map((line: string): string => line.replace(/^\s*(?:[-*]|\d+\.)\s+/, "").trim())
-          .filter((line: string): boolean => line.length > 0);
-        return `<ul>${items.map((item: string): string => `<li>${item}</li>`).join("")}</ul>`;
-      }
-      return `<p>${block.replace(/\n/g, "<br/>")}</p>`;
-    })
-    .join("")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img alt="$1" src="$2" style="max-width:100%"/>')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
 }
 
 /** 编辑器组件属性。 */
@@ -347,51 +309,104 @@ export function Editor(props: EditorProps): JSX.Element {
         <Banner tone="warn">发布预检：{preflightIssues.join("；")}</Banner>
       )}
       <ErrorAlert message={error} />
-      <label>标题 <input value={title} onChange={(e): void => { setTitle(e.target.value); markDirty(); }} /></label>
-      <label>摘要 <input value={summary} onChange={(e): void => { setSummary(e.target.value); markDirty(); }} /></label>
-      <label>slug <input value={slug} placeholder="留空则由标题生成，发布后改动会使旧链接失效" onChange={(e): void => { setSlug(e.target.value); markDirty(); }} /></label>
-      <label>标签 <input value={tagsText} placeholder="多个标签用逗号分隔" onChange={(e): void => { setTagsText(e.target.value); markDirty(); }} /></label>
-      <label>变更说明 <input value={changeNote} onChange={(e): void => { setChangeNote(e.target.value); markDirty(); }} /></label>
 
-      <div className="ui-toolbar" role="toolbar" aria-label="Markdown 格式">
-        <button type="button" className="ui-btn ui-btn--icon" onClick={(): void => wrapSelection("**", "**", "粗体")}>粗体</button>
-        <button type="button" onClick={(): void => wrapSelection("*", "*", "斜体")}>斜体</button>
-        <button type="button" onClick={(): void => wrapSelection("`", "`", "代码")}>行内代码</button>
-        <button type="button" onClick={(): void => wrapSelection("[", "](https://example.com)", "链接文字")}>链接</button>
-        <button type="button" onClick={(): void => wrapSelection("\n## ", "\n", "小节标题")}>标题</button>
-        <button type="button" onClick={(): void => wrapSelection("\n- ", "\n", "列表项")}>列表</button>
-        <button type="button" onClick={(): void => wrapSelection("\n```\n", "\n```\n", "代码")}>代码块</button>
-        <label style={{ display: "inline-block", marginBottom: 0 }}>
-          插入图片
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp"
-            onChange={(e): void => {
-              void insertImage(e.target.files?.[0]);
-            }}
-          />
-        </label>
+      <div className="ui-card">
+        <div className="ui-card__header"><h2>文章信息</h2></div>
+        <div className="ui-card__body">
+          <div className="ui-grid">
+            <Field label="标题" htmlFor="editor-title">
+              <input
+                id="editor-title"
+                className="ui-input"
+                value={title}
+                onChange={(e): void => { setTitle(e.target.value); markDirty(); }}
+              />
+            </Field>
+            <Field label="slug" htmlFor="editor-slug" hint="留空则由标题生成，发布后改动会使旧链接失效">
+              <input
+                id="editor-slug"
+                className="ui-input mono"
+                value={slug}
+                placeholder="留空自动生成"
+                onChange={(e): void => { setSlug(e.target.value); markDirty(); }}
+              />
+            </Field>
+            <Field label="摘要" htmlFor="editor-summary">
+              <input
+                id="editor-summary"
+                className="ui-input"
+                value={summary}
+                onChange={(e): void => { setSummary(e.target.value); markDirty(); }}
+              />
+            </Field>
+            <Field label="标签" htmlFor="editor-tags" hint="多个标签用逗号分隔">
+              <input
+                id="editor-tags"
+                className="ui-input"
+                value={tagsText}
+                placeholder="如 技术, 随笔"
+                onChange={(e): void => { setTagsText(e.target.value); markDirty(); }}
+              />
+            </Field>
+          </div>
+          <Field label="变更说明" htmlFor="editor-change-note">
+            <input
+              id="editor-change-note"
+              className="ui-input"
+              value={changeNote}
+              placeholder="本次修改的简要说明（可选）"
+              onChange={(e): void => { setChangeNote(e.target.value); markDirty(); }}
+            />
+          </Field>
+        </div>
       </div>
 
-      <div className="editor-split">
-        <div>
-          <label>
-            Markdown 正文
-            <textarea
-              ref={textareaRef}
-              value={contentMd}
-              rows={20}
-              cols={100}
-              onChange={(e): void => { setContentMd(e.target.value); markDirty(); }}
-            />
-          </label>
+      <div className="ui-card">
+        <div className="ui-card__header">
+          <h2>Markdown 正文</h2>
+          <span className="ui-field__hint">正文以 Markdown 保存，发布后由服务端渲染</span>
         </div>
-        {showPreview && (
-          <div className="editor-preview">
-            <h3>实时预览</h3>
-            <div dangerouslySetInnerHTML={{ __html: previewHtml(contentMd) }} />
+        <div className="ui-card__body">
+          <div className="ui-toolbar" role="toolbar" aria-label="Markdown 格式">
+            <button type="button" className="ui-btn ui-btn--sm" onClick={(): void => wrapSelection("**", "**", "粗体")}>粗体</button>
+            <button type="button" className="ui-btn ui-btn--sm" onClick={(): void => wrapSelection("*", "*", "斜体")}>斜体</button>
+            <button type="button" className="ui-btn ui-btn--sm" onClick={(): void => wrapSelection("`", "`", "代码")}>行内代码</button>
+            <button type="button" className="ui-btn ui-btn--sm" onClick={(): void => wrapSelection("[", "](https://example.com)", "链接文字")}>链接</button>
+            <button type="button" className="ui-btn ui-btn--sm" onClick={(): void => wrapSelection("\n## ", "\n", "小节标题")}>标题</button>
+            <button type="button" className="ui-btn ui-btn--sm" onClick={(): void => wrapSelection("\n- ", "\n", "列表项")}>列表</button>
+            <button type="button" className="ui-btn ui-btn--sm" onClick={(): void => wrapSelection("\n```\n", "\n```\n", "代码")}>代码块</button>
+            <label className="ui-btn ui-btn--sm" htmlFor="editor-image">
+              插入图片
+              <input
+                id="editor-image"
+                type="file"
+                className="ui-visually-hidden"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                onChange={(e): void => { void insertImage(e.target.files?.[0]); }}
+              />
+            </label>
           </div>
-        )}
+
+          <div className="editor-split">
+            <div className="editor-pane">
+              <label className="ui-field__hint" htmlFor="editor-content">编辑</label>
+              <textarea
+                id="editor-content"
+                ref={textareaRef}
+                className="ui-textarea mono editor-textarea"
+                value={contentMd}
+                placeholder="在这里撰写 Markdown 正文…"
+                onChange={(e): void => { setContentMd(e.target.value); markDirty(); }}
+              />
+            </div>
+            {showPreview && (
+              <div className="editor-preview">
+                <h3>实时预览</h3>
+                <div dangerouslySetInnerHTML={{ __html: previewHtml(contentMd) }} />
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {versions.length > 0 && (
