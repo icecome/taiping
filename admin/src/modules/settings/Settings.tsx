@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { api, settingsApi } from "../../api";
+import { api, mediaApi, settingsApi } from "../../api";
 import { Banner, ErrorAlert, Field } from "../../ui/components";
 import { useAsyncData } from "../../ui/hooks";
 import { toast } from "../../ui/toast";
@@ -44,6 +44,8 @@ export function Settings(): JSX.Element {
   const [media, setMedia] = useState<MediaSettings | null>(null);
   const [fallbackText, setFallbackText] = useState<string>("");
   const [busy, setBusy] = useState<boolean>(false);
+  /** 媒体 provider 健康检查结果：null 表示尚未检查。 */
+  const [health, setHealth] = useState<Array<{ provider: string; healthy: boolean }> | null>(null);
 
   // 数据到达（或重试后到达）时把草稿同步为新值。
   // 放在 effect 里而不是渲染期：渲染期 setState 会触发 React 的重渲染警告，
@@ -78,6 +80,20 @@ export function Settings(): JSX.Element {
       toast("ok", "设置已保存");
     } catch (e: unknown) {
       toast("danger", e instanceof Error ? e.message : "保存失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 检查媒体后端健康状态（mediaApi.health 此前只有封装无 UI 入口）。 */
+  const checkMediaHealth = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      const result = await mediaApi.health();
+      setHealth(result.items);
+      toast("ok", `已检查 ${result.items.length} 个后端`);
+    } catch (e: unknown) {
+      toast("danger", e instanceof Error ? e.message : "健康检查失败");
     } finally {
       setBusy(false);
     }
@@ -262,6 +278,30 @@ export function Settings(): JSX.Element {
                       ))}
                 </ul>
                 <span className="ui-field__hint">密钥明文只能在服务端通过 secret 注入，界面只显示状态。</span>
+              </div>
+
+              <div className="ui-card__divider" role="separator" />
+              <div className="ui-field">
+                <span>后端连接</span>
+                <span className="ui-field__hint">检查配置后各存储后端的可达性，或前往媒体管理上传与镜像文件。</span>
+                <div className="ui-ops-row" style={{ marginTop: "var(--cf-space-2)" }}>
+                  <button type="button" className="ui-btn" disabled={busy} onClick={(): void => { void checkMediaHealth(); }}>
+                    检查后端健康
+                  </button>
+                  <a className="ui-btn" href="#/media">前往媒体管理</a>
+                </div>
+                {health !== null && (
+                  <ul className="ui-secrets" style={{ marginTop: "var(--cf-space-2)" }}>
+                    {health.map((item): JSX.Element => (
+                      <li key={item.provider}>
+                        <code className="mono">{item.provider}</code>
+                        <span className={item.healthy ? "ui-badge ui-badge--ok" : "ui-badge ui-badge--danger"}>
+                          {item.healthy ? "健康" : "异常"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
           </div>
