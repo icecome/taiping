@@ -58,10 +58,20 @@ async function serveAdminAsset(request: Request, env: Env, url: URL): Promise<Re
   if (url.pathname.startsWith("/api/admin/")) {
     return null;
   }
-  // 先按原路径找资源（/admin/assets/*.js 等），未命中再回退入口 HTML。
+  // 先按原路径找资源（/admin/assets/*.js 等）。
   const direct: Response = await assets.fetch(new Request(new URL(url.pathname, url.origin).toString(), request));
   if (direct.status !== 404 && url.pathname !== "/admin") {
     return withAdminHeaders(direct);
+  }
+  // Vite 产物在 assets 绑定里的实际路径是 /assets/*，而非 /admin/assets/*。
+  // SPA 的 <script src="./assets/..."> 在 /admin/#/... 下解析为 /admin/assets/*，
+  // 必须去掉 /admin 前缀再取一次，否则静态资源会回退成 index.html（JS 不执行、页面成空壳）。
+  if (url.pathname.startsWith("/admin/")) {
+    const stripped: string = url.pathname.slice("/admin".length);
+    const fromRoot: Response = await assets.fetch(new Request(new URL(stripped, url.origin).toString(), request));
+    if (fromRoot.status !== 404) {
+      return withAdminHeaders(fromRoot);
+    }
   }
   for (const entry of ["/index.html", "/admin/index.html"]) {
     const fallback: Response = await assets.fetch(new Request(new URL(entry, url.origin).toString(), request));

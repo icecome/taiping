@@ -71,36 +71,41 @@ export async function handlePages(request: Request, env: Env): Promise<Response 
       if (!Array.isArray(raw)) {
         return jsonError("items must be an array", 400, 40000);
       }
-      await env.DB.prepare("DELETE FROM nav_items").run();
-      const now: string = new Date().toISOString();
-      let index = 0;
+      // 先校验全部条目再落库：非法项直接 400，替代此前静默跳过仍返回成功的行为。
+      const entries: Array<{ label: string; target: string; kind: "page" | "link" }> = [];
       for (const entry of raw) {
         if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-          continue;
+          return jsonError("each nav item must be an object", 400, 40000);
         }
         const item = entry as Record<string, unknown>;
         const label: string = typeof item.label === "string" ? item.label.trim() : "";
         const target: string = typeof item.target === "string" ? item.target.trim() : "";
         if (label.length === 0 || target.length === 0) {
-          continue;
+          return jsonError("nav item label and target are required", 400, 40000);
         }
-        const kind: "page" | "link" = item.kind === "page" ? "page" : "link";
-        await env.DB.prepare(
-          "INSERT INTO nav_items (id, label, target, kind, sort_order, is_external, visible, created_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
-        )
-          .bind(
-            `nav_${now.replace(/\D/g, "").slice(-10)}${index}`,
-            label,
-            target,
-            kind,
-            index,
-            target.startsWith("http://") || target.startsWith("https://") ? 1 : 0,
-            now,
-          )
-          .run();
-        index += 1;
+        entries.push({ label, target, kind: item.kind === "page" ? "page" : "link" });
       }
+      // 删除与全部插入放进一个 batch：任一步失败整批回滚，
+      // 避免「已清空、只写入前半部分」的破损导航。
+      const now: string = new Date().toISOString();
+      const statements: Array<ReturnType<typeof env.DB.prepare>> = [env.DB.prepare("DELETE FROM nav_items")];
+      entries.forEach((entry, index: number): void => {
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO nav_items (id, label, target, kind, sort_order, is_external, visible, created_at) " +
+              "VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+          ).bind(
+            `nav_${now.replace(/\D/g, "").slice(-10)}${index}`,
+            entry.label,
+            entry.target,
+            entry.kind,
+            index,
+            entry.target.startsWith("http://") || entry.target.startsWith("https://") ? 1 : 0,
+            now,
+          ),
+        );
+      });
+      await env.DB.batch(statements);
       return json({ updated: true });
     }
     return jsonError("Method not allowed", 405, 40500);

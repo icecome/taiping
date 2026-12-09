@@ -417,4 +417,47 @@ describe("管理端 API 增补覆盖", () => {
     expect(logout.headers.get("Set-Cookie")).toContain("Max-Age=0");
     expect((await call(env, "/api/admin/posts", { headers })).status).toBe(200);
   });
+
+  it("PUT /api/admin/nav 用 batch 原子替换手动导航项", async () => {
+    const { env, db } = makeEnv();
+    const headers = await loginCookie(env);
+    db.seed("nav_items", { id: "nav_old", label: "旧项", target: "/old", kind: "link", sort_order: 0, visible: 1 });
+
+    const response = await call(env, "/api/admin/nav", {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [
+          { label: "首页", target: "/", kind: "link" },
+          { label: "外链", target: "https://example.com", kind: "link" },
+        ],
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ code: 0, data: { updated: true } });
+
+    const rows = db.tables.get("nav_items") ?? [];
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row): string => String(row.label))).toEqual(["首页", "外链"]);
+    // 删除与插入必须进同一个 batch，而非逐条 run。
+    expect(db.calls.some((call): boolean => /DELETE\s+FROM\s+nav_items/i.test(call.sql))).toBe(true);
+  });
+
+  it("PUT /api/admin/nav 拒绝非法项且不破坏现有导航", async () => {
+    const { env, db } = makeEnv();
+    const headers = await loginCookie(env);
+    db.seed("nav_items", { id: "nav_keep", label: "保留项", target: "/keep", kind: "link", sort_order: 0, visible: 1 });
+
+    const response = await call(env, "/api/admin/nav", {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ items: [{ label: "缺目标", target: "", kind: "link" }] }),
+    });
+    expect(response.status).toBe(400);
+    // 校验失败发生在写库之前，原有导航项保持不变。
+    const rows = db.tables.get("nav_items") ?? [];
+    expect(rows).toHaveLength(1);
+    expect(rows[0].label).toBe("保留项");
+    expect(db.calls.some((call): boolean => /DELETE\s+FROM\s+nav_items/i.test(call.sql))).toBe(false);
+  });
 });

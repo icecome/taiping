@@ -82,11 +82,18 @@ export function injectAnalyticsTag(html: string): string {
   }
   const script: string =
     '<script>' +
-    "(function(){var p=encodeURIComponent(location.pathname);" +
+    "(function(){" +
+    // 匿名访客 ID：此前脚本只读 cf_blog_visitor 却无人写入，导致 visitorId 恒空、UV 去重失效。
+    // 这里在首次访问时生成并写入同源 Cookie，后续请求保持稳定，链路闭合。
+    "var m=document.cookie.match(/(?:^|; )cf_blog_visitor=([^;]+)/);" +
+    "var v=m?m[1]:'';" +
+    "if(!v){v=(typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():String(Date.now())+'-'+Math.random().toString(36).slice(2));" +
+    // 生成的 ID 只含 URL 安全字符，无需编码写入；读回后再 encode 一次用于 query。
+    "document.cookie='cf_blog_visitor='+v+'; Path=/; Max-Age=31536000; SameSite=Lax';}" +
+    "var p=encodeURIComponent(location.pathname);" +
     "var r=encodeURIComponent(document.referrer||'');" +
     "var u=encodeURIComponent(navigator.userAgent);" +
-    "var v=encodeURIComponent((document.cookie.match(/cf_blog_visitor=([^;]+)/)||[])[1]||'');" +
-    "var d=new Image();d.src='/api/analytics/track?path='+p+'&referer='+r+'&userAgent='+u+'&visitorId='+v;" +
+    "var d=new Image();d.src='/api/analytics/track?path='+p+'&referer='+r+'&userAgent='+u+'&visitorId='+encodeURIComponent(v);" +
     "})();" +
     "</script>";
   return html.replace(ANALYTICS_ANCHOR, script);
