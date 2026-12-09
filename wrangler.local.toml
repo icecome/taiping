@@ -15,7 +15,7 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 [assets]
-directory = "C:/Users/bing/AppData/Local/Temp/cfblog-assets"
+directory = "C:/Users/libing/AppData/Local/Temp/cfblog-assets"
 binding = "ASSETS"
 # /admin 及其子路径必须先进 Worker，否则会被 assets 直接接管而 404。
 # /api/* 同理，鉴权在 Worker 内完成。
