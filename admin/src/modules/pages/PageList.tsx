@@ -50,6 +50,16 @@ interface PendingDelete {
   title: string;
 }
 
+/** 手动导航项草稿：saveNav 只接受这三个字段，id/顺序/可见性由后端重建。 */
+interface NavDraft {
+  label: string;
+  target: string;
+  kind: "page" | "link";
+}
+
+/** 手动导航项在 GET /nav 合并视图里的 id 前缀；页面派生项用 page- 前缀，须排除。 */
+const MANUAL_NAV_PREFIX = "nav_";
+
 /**
  * 跳转到后台路由。
  *
@@ -64,6 +74,11 @@ export function PageList(): JSX.Element {
   const [status, setStatus] = useState<string>("");
   const [busyId, setBusyId] = useState<string>("");
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  /** 手动导航项编辑态；null 表示只读视图，非 null 表示正在编辑。 */
+  const [navDraft, setNavDraft] = useState<NavDraft[] | null>(null);
+  /** 保存手动导航项前确认「整体替换」后果。 */
+  const [pendingNavSave, setPendingNavSave] = useState<boolean>(false);
+  const [navSaving, setNavSaving] = useState<boolean>(false);
 
   // 页面列表：状态作为依赖，切换分段时重新请求。
   const pages = useAsyncData<PageListResult>(
@@ -139,6 +154,57 @@ export function PageList(): JSX.Element {
       toast("danger", errorText(e, "删除失败"));
     } finally {
       setBusyId("");
+    }
+  };
+
+  /**
+   * 进入手动导航编辑态。
+   *
+   * 只取手动项（id 以 nav_ 开头）：GET /nav 还混入了已发布页面派生项（page- 前缀），
+   * 它们由页面表格的「加入导航」控制，PUT /nav 不接收也不应回传，否则会被误删。
+   */
+  const beginNavEdit = (): void => {
+    const manual: NavDraft[] = navItems
+      .filter((item: NavItem): boolean => item.id.startsWith(MANUAL_NAV_PREFIX))
+      .map((item: NavItem): NavDraft => ({ label: item.label, target: item.target, kind: item.kind }));
+    setNavDraft(manual);
+  };
+
+  /** 更新某一条手动导航草稿字段。 */
+  const updateNavDraft = (index: number, patch: Partial<NavDraft>): void => {
+    setNavDraft((draft: NavDraft[] | null): NavDraft[] | null =>
+      draft === null ? null : draft.map((item: NavDraft, i: number): NavDraft => (i === index ? { ...item, ...patch } : item)),
+    );
+  };
+
+  /** 移动一条手动导航草稿（上移 -1 / 下移 +1）。 */
+  const moveNavDraft = (index: number, offset: number): void => {
+    setNavDraft((draft: NavDraft[] | null): NavDraft[] | null => {
+      if (draft === null) return null;
+      const target: number = index + offset;
+      if (target < 0 || target >= draft.length) return draft;
+      const next: NavDraft[] = [...draft];
+      const moved: NavDraft = next[index];
+      next[index] = next[target];
+      next[target] = moved;
+      return next;
+    });
+  };
+
+  /** 保存手动导航项：整体替换 nav_items 表，成功后刷新导航与页面两区。 */
+  const saveNav = async (): Promise<void> => {
+    if (navDraft === null) return;
+    setPendingNavSave(false);
+    setNavSaving(true);
+    try {
+      await pagesApi.saveNav(navDraft);
+      toast("ok", "导航已保存");
+      setNavDraft(null);
+      reloadAll();
+    } catch (e: unknown) {
+      toast("danger", errorText(e, "保存导航失败"));
+    } finally {
+      setNavSaving(false);
     }
   };
 
@@ -326,10 +392,100 @@ export function PageList(): JSX.Element {
         <div className="ui-card__header">
           <h2>当前导航</h2>
           <span className="ui-table__num">
-            {navItems.length} 项 · 顺序由页面的导航排序决定
+            {navItems.length} 项 · 顺序由导航排序决定
           </span>
+          {navDraft === null && (
+            <button type="button" className="ui-btn ui-btn--sm" onClick={beginNavEdit}>
+              编辑手动导航
+            </button>
+          )}
         </div>
-        {nav.status === "loading" && nav.data === null ? (
+        {navDraft !== null ? (
+          /* 编辑态：只呈现手动项。页面派生项在上方提示，由页面表格的「加入导航」控制。 */
+          <div className="ui-card__body">
+            <p className="ui-field__hint">
+              这里只编辑手动导航项（外链或自定义入口）。由页面「加入导航」生成的项不在此列，请到上方页面表格调整。
+            </p>
+            <div className="ui-stack" style={{ gap: "var(--cf-space-2)" }}>
+              {navDraft.map((item: NavDraft, index: number): JSX.Element => (
+                <div key={index} className="ui-ops-row">
+                  <input
+                    className="ui-input"
+                    aria-label={`第 ${index + 1} 项名称`}
+                    placeholder="名称"
+                    value={item.label}
+                    onChange={(e): void => updateNavDraft(index, { label: e.target.value })}
+                  />
+                  <input
+                    className="ui-input mono"
+                    aria-label={`第 ${index + 1} 项目标`}
+                    placeholder="/p/xxx 或 https://..."
+                    value={item.target}
+                    onChange={(e): void => updateNavDraft(index, { target: e.target.value })}
+                  />
+                  <select
+                    className="ui-select"
+                    aria-label={`第 ${index + 1} 项类型`}
+                    value={item.kind}
+                    onChange={(e): void => updateNavDraft(index, { kind: e.target.value as NavDraft["kind"] })}
+                  >
+                    <option value="link">外链</option>
+                    <option value="page">页面</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--sm"
+                    aria-label={`上移第 ${index + 1} 项`}
+                    disabled={index === 0}
+                    onClick={(): void => moveNavDraft(index, -1)}
+                  >
+                    上移
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--sm"
+                    aria-label={`下移第 ${index + 1} 项`}
+                    disabled={index === navDraft.length - 1}
+                    onClick={(): void => moveNavDraft(index, 1)}
+                  >
+                    下移
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--sm ui-btn--danger"
+                    aria-label={`删除第 ${index + 1} 项`}
+                    onClick={(): void => setNavDraft(navDraft.filter((_item: NavDraft, i: number): boolean => i !== index))}
+                  >
+                    删除
+                  </button>
+                </div>
+              ))}
+              {navDraft.length === 0 && (
+                <p className="ui-field__hint">当前没有手动导航项。点「添加一项」新建外链入口。</p>
+              )}
+              <div className="ui-ops-row">
+                <button
+                  type="button"
+                  className="ui-btn"
+                  onClick={(): void => setNavDraft([...navDraft, { label: "", target: "", kind: "link" }])}
+                >
+                  添加一项
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--primary"
+                  disabled={navSaving}
+                  onClick={(): void => setPendingNavSave(true)}
+                >
+                  {navSaving ? "保存中…" : "保存导航"}
+                </button>
+                <button type="button" className="ui-btn" onClick={(): void => setNavDraft(null)}>
+                  取消
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : nav.status === "loading" && nav.data === null ? (
           <div className="ui-card__body">
             <div className="ui-skeleton ui-skeleton--line" style={{ width: "60%" }} />
           </div>
@@ -340,7 +496,7 @@ export function PageList(): JSX.Element {
             ) : (
               <EmptyState
                 title="导航为空"
-                description="在上方页面表格里把页面「加入导航」，它会按导航排序出现在这里。"
+                description="在上方页面表格里把页面「加入导航」，或点「编辑手动导航」添加外链入口。"
               />
             )}
           </div>
@@ -395,6 +551,18 @@ export function PageList(): JSX.Element {
         busy={busyId === pendingDelete?.id}
         onCancel={(): void => setPendingDelete(null)}
         onConfirm={(): void => { void confirmDelete(); }}
+      />
+
+      {/* 整体替换手动导航项：明确告知现有手动项会被这次内容覆盖。 */}
+      <ConfirmDialog
+        open={pendingNavSave}
+        title="保存导航"
+        description="saveNav 会整体替换手动导航项：当前所有手动项将被此次编辑的内容覆盖。由页面「加入导航」生成的项不受影响。确认保存？"
+        confirmLabel="确认保存"
+        danger
+        busy={navSaving}
+        onCancel={(): void => setPendingNavSave(false)}
+        onConfirm={(): void => { void saveNav(); }}
       />
     </section>
   );
